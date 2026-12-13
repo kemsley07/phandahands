@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Request a booking | PhandaHands</title>
+<meta name="description" content="Request a vetted worker for a half day, full day or week. See the worker rate and booking fee before you send.">
+<link rel="canonical" href="https://phandahands.co.za/book.html">
+<meta name="theme-color" content="#1F5C3A">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="book">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Request a booking</h1>
+<div id="b-worker"></div>
+<form id="book">
+<div class="f"><label for="b-service">Service</label><select id="b-service" required></select></div>
+<div class="f"><label for="b-duration">How long?</label><select id="b-duration" required></select></div>
+<div class="two-col">
+<div class="f"><label for="b-date">Date</label><input id="b-date" type="date" required></div>
+<div class="f"><label for="b-time">Start time</label><input id="b-time" type="time" value="08:00" required></div>
+</div>
+<div class="f"><label for="b-recurring">Repeat?</label><select id="b-recurring"><option value="none">Once-off</option><option value="weekly">Weekly</option><option value="fortnightly">Every 2 weeks</option></select></div>
+<div class="f"><label for="b-suburb">Suburb</label><select id="b-suburb" required></select></div>
+<div class="f"><label for="b-address">Street address</label><input id="b-address" autocomplete="street-address" required></div>
+<div class="f"><label for="b-notes">Notes for your worker (optional)</label><textarea id="b-notes" placeholder="e.g. 3-bedroom house, ironing, dogs on property"></textarea></div>
+<div class="f"><label for="b-name">Your name</label><input id="b-name" autocomplete="name" required></div>
+<div class="two-col">
+<div class="f"><label for="b-phone">Phone (WhatsApp)</label><input id="b-phone" type="tel" inputmode="tel" placeholder="082 123 4567" autocomplete="tel" required></div>
+<div class="f"><label for="b-email">Email (optional)</label><input id="b-email" type="email" autocomplete="email"></div>
+</div>
+<div class="f"><label for="b-ref">Referral code (optional)</label><input id="b-ref" placeholder="PH-XXXX123"></div>
+<div id="est" aria-live="polite"></div>
+<button class="btn big" type="submit">Send request on WhatsApp</button>
+<p class="small">Your booking is confirmed once the booking fee is paid. By sending you agree to our <a href="/terms.html">Terms of Use</a> and <a href="/cancellation.html">Cancellation Policy</a>.</p>
+</form>
+<div class="card guarantee"><b>PhandaHands Guarantee</b>: free replacement worker, free re-do visit (report within 24 hrs), every worker ID- and reference-checked. Bookings made through PhandaHands only.</div>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
