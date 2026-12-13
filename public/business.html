@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workers for business | PhandaHands</title>
+<meta name="description" content="Vetted office cleaners, labourers, painters and handymen for KZN businesses. Request a quote on WhatsApp.">
+<link rel="canonical" href="https://phandahands.co.za/business.html">
+<meta name="theme-color" content="#1F5C3A">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="business">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Workers for your business</h1>
+<p class="muted">Office cleaners, general labourers, painters and handymen for a day, a week or longer. All ID- and reference-checked.</p>
+<div class="card">Booking fee: <b><span data-c="fees.businessPct">10</span>% of the job value</b>, minimum <b><span data-c="fees.businessMin" data-fmt="r">R99</span></b>. Workers are independent and are paid their agreed rate directly.</div>
+<form id="biz">
+<div class="f"><label for="z-company">Company name</label><input id="z-company" autocomplete="organization" required></div>
+<div class="f"><label for="z-service">Service</label><select id="z-service" required></select></div>
+<div class="two-col">
+<div class="f"><label for="z-workers">Number of workers</label><input id="z-workers" type="number" min="1" value="2" inputmode="numeric" required></div>
+<div class="f"><label for="z-duration">Duration</label><select id="z-duration" required></select></div>
+</div>
+<div class="f"><label for="z-address">Site address</label><input id="z-address" required></div>
+<div class="f"><label for="z-date">Start date</label><input id="z-date" type="date" required></div>
+<div class="f"><label for="z-name">Contact person</label><input id="z-name" autocomplete="name" required></div>
+<div class="two-col">
+<div class="f"><label for="z-phone">Phone</label><input id="z-phone" type="tel" inputmode="tel" required></div>
+<div class="f"><label for="z-email">Email</label><input id="z-email" type="email"></div>
+</div>
+<div class="f"><label for="z-notes">Details (optional)</label><textarea id="z-notes" placeholder="Size of site, hours, tools or PPE needed"></textarea></div>
+<p id="z-est" class="card"></p>
+<button class="btn big" type="submit">Request a quote on WhatsApp</button>
+</form>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
