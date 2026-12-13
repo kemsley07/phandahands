@@ -1,0 +1,129 @@
+[
+  {
+    "id": "thandi-01",
+    "sample": true,
+    "note": "SAMPLE – remove before launch",
+    "firstName": "Thandi",
+    "photo": "",
+    "services": [
+      "cleaning",
+      "office"
+    ],
+    "areas": [
+      "Umhlanga",
+      "Durban North",
+      "Morningside"
+    ],
+    "rate": 50,
+    "experienceYears": 6,
+    "languages": [
+      "isiZulu",
+      "English"
+    ],
+    "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri"
+    ],
+    "bio": "SAMPLE – remove before launch. Thorough, on time and great with laundry and ironing. Happy to do regular weekly cleans.",
+    "verifiedId": true,
+    "verifiedRefs": true,
+    "rating": 4.9,
+    "jobs": 38,
+    "featured": true,
+    "approved": true,
+    "reviews": [
+      {
+        "name": "Lindiwe, Umhlanga",
+        "stars": 5,
+        "date": "02/12/2026",
+        "text": "SAMPLE review. Spotless house and very friendly."
+      }
+    ]
+  },
+  {
+    "id": "sipho-02",
+    "sample": true,
+    "note": "SAMPLE – remove before launch",
+    "firstName": "Sipho",
+    "photo": "",
+    "services": [
+      "painting",
+      "handyman",
+      "labour"
+    ],
+    "areas": [
+      "PMB Central",
+      "Scottsville",
+      "Hilton",
+      "Pietermaritzburg"
+    ],
+    "rate": 70,
+    "experienceYears": 9,
+    "languages": [
+      "isiZulu",
+      "English",
+      "Afrikaans"
+    ],
+    "days": [
+      "Mon",
+      "Wed",
+      "Fri",
+      "Sat"
+    ],
+    "bio": "SAMPLE – remove before launch. Interior and exterior painting, small repairs, fitting shelves and curtain rails.",
+    "verifiedId": true,
+    "verifiedRefs": true,
+    "rating": 4.7,
+    "jobs": 21,
+    "featured": false,
+    "approved": true,
+    "reviews": [
+      {
+        "name": "Pieter, Hilton",
+        "stars": 5,
+        "date": "18/11/2026",
+        "text": "SAMPLE review. Neat painting, cleaned up after himself."
+      }
+    ]
+  },
+  {
+    "id": "nomsa-03",
+    "sample": true,
+    "note": "SAMPLE – remove before launch",
+    "firstName": "Nomsa",
+    "photo": "",
+    "services": [
+      "gardening",
+      "cleaning"
+    ],
+    "areas": [
+      "Margate",
+      "Shelly Beach",
+      "Port Shepstone",
+      "South Coast"
+    ],
+    "rate": 45,
+    "experienceYears": 4,
+    "languages": [
+      "isiZulu",
+      "isiXhosa",
+      "English"
+    ],
+    "days": [
+      "Tue",
+      "Thu",
+      "Sat"
+    ],
+    "bio": "SAMPLE – remove before launch. Garden clean-ups, weeding and planting, plus house cleaning.",
+    "verifiedId": true,
+    "verifiedRefs": false,
+    "rating": 4.8,
+    "jobs": 12,
+    "featured": false,
+    "approved": true,
+    "reviews": []
+  }
+]
