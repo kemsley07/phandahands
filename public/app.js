@@ -1,0 +1,312 @@
+(function () {
+  var C = window.PH_CONFIG || {};
+  var NL = String.fromCharCode(10);
+  var DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function R(n) { return "R" + Math.round(n).toLocaleString("en-ZA"); }
+  function get(path) { return path.split(".").reduce(function (o, k) { return o == null ? o : o[k]; }, C); }
+  function qs(k) { return new URLSearchParams(location.search).get(k); }
+  function svc(id) { return (C.services || []).filter(function (x) { return x.id === id; })[0]; }
+  function svcLabel(id) { var s = svc(id); return s ? s.label : id; }
+  function dur(id) { return (C.durations || []).filter(function (x) { return x.id === id; })[0]; }
+  function ddmmyyyy(v) { if (!v) return ""; var p = v.split("-"); return p[2] + "/" + p[1] + "/" + p[0]; }
+  function phone(v) { v = (v || "").replace(/[^0-9+]/g, ""); if (v.charAt(0) === "0") v = "+27" + v.slice(1); return v; }
+  function allSuburbs() { var a = []; (C.regions || []).forEach(function (r) { r.suburbs.forEach(function (s) { a.push(s); }); }); return a; }
+  function regionOf(sub) { var f = (C.regions || []).filter(function (r) { return r.suburbs.indexOf(sub) > -1; })[0]; return f ? f.name : ""; }
+  function opts(list, sel, blank) {
+    return (blank ? '<option value="">' + esc(blank) + "</option>" : "") + list.map(function (o) {
+      var v = typeof o === "string" ? o : o.v, l = typeof o === "string" ? o : o.l;
+      return '<option value="' + esc(v) + '"' + (v === sel ? " selected" : "") + ">" + esc(l) + "</option>";
+    }).join("");
+  }
+  function checks(name, list) {
+    return list.map(function (o) {
+      var v = typeof o === "string" ? o : o.v, l = typeof o === "string" ? o : o.l;
+      return '<label class="chk"><input type="checkbox" name="' + name + '" value="' + esc(v) + '"> ' + esc(l) + "</label>";
+    }).join("");
+  }
+  function checked(form, name) { return $$('input[name="' + name + '"]:checked', form).map(function (i) { return i.value; }); }
+  function waUrl(text) { return "https://wa.me/" + C.whatsapp + "?text=" + encodeURIComponent(text); }
+  function sendAndThank(type, msg, extra) {
+    var data = extra || {}; data.type = type; data.msg = msg;
+    try { sessionStorage.setItem("ph_last", JSON.stringify(data)); } catch (e) {}
+    window.open(waUrl(msg), "_blank");
+    location.href = "/thanks.html";
+  }
+  function refCode(name, ph) {
+    var n = (name || "").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "PH";
+    var d = (ph || "").replace(/[^0-9]/g, "").slice(-3);
+    return "PH-" + n + d;
+  }
+  var workersCache;
+  function loadWorkers() {
+    if (workersCache) return Promise.resolve(workersCache);
+    return fetch("/workers.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (list) {
+      workersCache = list.filter(function (w) { return w.approved === true; });
+      return workersCache;
+    });
+  }
+
+  /* ---------- layout ---------- */
+  function header() {
+    var h = $("#hdr"); if (!h) return;
+    h.innerHTML = '<div class="wrap nav"><a class="logo" href="/">Phanda<span>Hands</span></a>' +
+      '<button class="menu" aria-label="Menu" type="button">Menu</button><nav>' +
+      '<a href="/workers.html">Find a worker</a><a href="/join.html">Become a worker</a>' +
+      '<a href="/plus.html">Plus</a><a href="/business.html">For business</a>' +
+      '<a href="/pricing.html">Pricing</a><a href="/faq.html">FAQ</a></nav></div>';
+    $(".menu", h).addEventListener("click", function () { document.body.classList.toggle("open"); });
+  }
+  function footer() {
+    var f = $("#ftr"); if (!f) return;
+    var areas = (C.areaPages || []).map(function (a) { return '<a href="/' + a.slug + '.html">' + esc(a.label) + "</a>"; }).join("");
+    f.innerHTML = '<div class="wrap fgrid"><div><div class="logo">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
+      '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent and are paid directly by the customer.</p>' +
+      '<p><a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br><a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
+      '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a></div>' +
+      '<div><h4>Legal</h4><a href="/terms.html">Terms of use</a><a href="/worker-terms.html">Worker terms</a><a href="/privacy.html">Privacy (POPIA)</a><a href="/cancellation.html">Cancellation policy</a></div>' +
+      '<div><h4>Areas</h4>' + areas + "</div></div>" +
+      '<div class="wrap small copy">&copy; ' + new Date().getFullYear() + " PhandaHands. KwaZulu-Natal, South Africa.</div>";
+  }
+  function fillConfig() {
+    $$("[data-c]").forEach(function (el) {
+      var v = get(el.getAttribute("data-c"));
+      if (v == null) return;
+      el.textContent = el.getAttribute("data-fmt") === "r" ? R(v) : v;
+    });
+    $$("[data-wa]").forEach(function (a) { a.href = waUrl(a.getAttribute("data-wa") || "Hi PhandaHands"); });
+    var rates = $("#rate-table");
+    if (rates) rates.innerHTML = (C.services || []).map(function (s) {
+      return "<tr><td>" + esc(s.label) + "</td><td>" + R(s.rate[0]) + " &ndash; " + R(s.rate[1]) + " /hr</td></tr>";
+    }).join("");
+    var pay = $("#pay-details");
+    if (pay && C.payment) pay.innerHTML = "<p><b>EFT:</b> " + esc(C.payment.bankName) + ", " + esc(C.payment.accountName) +
+      ", Acc " + esc(C.payment.accountNumber) + ", Branch " + esc(C.payment.branchCode) + ". Reference: " + esc(C.payment.reference) +
+      '</p><p><a class="btn small" href="' + esc(C.payment.snapscanUrl) + '" target="_blank" rel="noopener">Pay with SnapScan</a></p>';
+    var ps = $("#plus-save");
+    if (ps) {
+      var n = C.plus.includedBookings, payg = n * C.fees.fullDay, save = payg - C.plus.monthly;
+      ps.innerHTML = n + " full-day bookings a month: " + R(payg) + " in booking fees pay-as-you-go, or " + R(C.plus.monthly) +
+        " with Plus. <b>You save " + R(save) + " a month.</b>";
+    }
+  }
+
+  /* ---------- workers ---------- */
+  function avatar(w, big) {
+    var s = big ? 120 : 72;
+    return w.photo ? '<img class="av" src="' + esc(w.photo) + '" alt="' + esc(w.firstName) + '" width="' + s + '" height="' + s + '" loading="lazy">'
+      : '<span class="av" style="width:' + s + "px;height:" + s + 'px">' + esc(w.firstName.charAt(0)) + "</span>";
+  }
+  function badges(w) {
+    return '<div class="badges">' + (w.verifiedId ? '<span class="badge ok">ID checked</span>' : "") +
+      (w.verifiedRefs ? '<span class="badge ok">References checked</span>' : "") +
+      (w.featured ? '<span class="badge feat">Featured</span>' : "") +
+      (w.sample ? '<span class="badge warn">SAMPLE</span>' : "") + "</div>";
+  }
+  function stars(w) { return '<span class="stars">&#9733; ' + Number(w.rating || 0).toFixed(1) + "</span> &middot; " + (w.jobs || 0) + " PhandaHands jobs"; }
+  function card(w) {
+    return '<article class="card worker">' +
+      '<div class="wtop">' + avatar(w) + "<div><h3>" + esc(w.firstName) + "</h3><div class='small'>" + stars(w) + "</div>" +
+      '<div class="rate">' + R(w.rate) + "/hr</div></div></div>" + badges(w) +
+      '<p class="small"><b>Services:</b> ' + esc(w.services.map(svcLabel).join(", ")) + "<br><b>Areas:</b> " + esc(w.areas.join(", ")) +
+      "<br><b>Experience:</b> " + esc(w.experienceYears) + " yrs &middot; <b>Languages:</b> " + esc(w.languages.join(", ")) + "</p>" +
+      "<p>" + esc(w.bio) + "</p>" +
+      '<div class="row"><a class="btn" href="/book.html?worker=' + encodeURIComponent(w.id) + '">Request this worker</a>' +
+      '<a class="btn ghost" href="/worker.html?id=' + encodeURIComponent(w.id) + '">View profile</a></div></article>';
+  }
+  function sortWorkers(list) {
+    return list.slice().sort(function (a, b) {
+      return (b.featured ? 1 : 0) - (a.featured ? 1 : 0) || (b.rating || 0) - (a.rating || 0) || (b.jobs || 0) - (a.jobs || 0);
+    });
+  }
+  function initWorkers() {
+    var f = $("#filters"), out = $("#results");
+    $("#f-service").innerHTML = opts((C.services || []).map(function (s) { return { v: s.id, l: s.label }; }), qs("service"), "Any service");
+    $("#f-area").innerHTML = opts(allSuburbs(), qs("area"), "Any area");
+    $("#f-day").innerHTML = opts(DAYS, "", "Any day");
+    function run() {
+      loadWorkers().then(function (all) {
+        var s = $("#f-service").value, a = $("#f-area").value, d = $("#f-day").value;
+        var mn = parseFloat($("#f-min").value) || 0, mx = parseFloat($("#f-max").value) || 99999;
+        var list = sortWorkers(all.filter(function (w) {
+          return (!s || w.services.indexOf(s) > -1) &&
+            (!a || w.areas.indexOf(a) > -1 || w.areas.indexOf(regionOf(a)) > -1) &&
+            (!d || (w.days || []).indexOf(d) > -1) && w.rate >= mn && w.rate <= mx;
+        }));
+        $("#count").textContent = list.length + (list.length === 1 ? " worker" : " workers") + " available";
+        out.innerHTML = list.length ? list.map(card).join("") :
+          '<div class="card"><p>No workers match those filters yet. Tell us what you need and we will find someone.</p><a class="btn" href="/book.html">Send a request</a></div>';
+      }).catch(function () { out.innerHTML = '<p class="card">Could not load workers. Please refresh.</p>'; });
+    }
+    f.addEventListener("input", run); f.addEventListener("change", run); run();
+  }
+  function initProfile() {
+    var id = qs("id"), box = $("#profile");
+    loadWorkers().then(function (all) {
+      var w = all.filter(function (x) { return x.id === id; })[0];
+      if (!w) { box.innerHTML = '<p>Worker not found. <a href="/workers.html">See all workers</a></p>'; return; }
+      document.title = w.firstName + " | PhandaHands";
+      var rev = (w.reviews || []).map(function (r) {
+        return '<div class="review"><div class="stars">' + new Array((r.stars || 5) + 1).join("&#9733;") + "</div><p>" + esc(r.text) + '</p><div class="small">' + esc(r.name) + ", " + esc(r.date) + "</div></div>";
+      }).join("") || "<p class='small'>No reviews yet. Reviews come only from PhandaHands bookings.</p>";
+      box.innerHTML = '<div class="card"><div class="wtop">' + avatar(w, true) + "<div><h1>" + esc(w.firstName) + "</h1><div>" + stars(w) + '</div><div class="rate">' + R(w.rate) + "/hr</div></div></div>" + badges(w) +
+        "<p>" + esc(w.bio) + '</p><table class="tbl"><tr><td>Services</td><td>' + esc(w.services.map(svcLabel).join(", ")) + "</td></tr><tr><td>Areas</td><td>" + esc(w.areas.join(", ")) +
+        "</td></tr><tr><td>Experience</td><td>" + esc(w.experienceYears) + " years</td></tr><tr><td>Languages</td><td>" + esc(w.languages.join(", ")) +
+        "</td></tr><tr><td>Available</td><td>" + esc((w.days || []).join(", ")) + '</td></tr></table><a class="btn big" href="/book.html?worker=' + encodeURIComponent(w.id) + '">Request ' + esc(w.firstName) + "</a></div>" +
+        '<div class="card"><h2>Reviews</h2>' + rev + "</div>";
+    });
+  }
+
+  /* ---------- booking ---------- */
+  function initBook() {
+    var form = $("#book"), wid = qs("worker") || qs("invite"), invite = qs("invite"), worker = null;
+    $("#b-duration").innerHTML = opts((C.durations || []).map(function (d) { return { v: d.id, l: d.label }; }), "half");
+    $("#b-suburb").innerHTML = opts(allSuburbs(), "", "Choose suburb");
+    function setServices(list) { $("#b-service").innerHTML = opts(list.map(function (s) { return { v: s.id, l: s.label }; }), qs("service") || "", "Choose service"); }
+    setServices(C.services || []);
+    if (qs("ref")) $("#b-ref").value = qs("ref");
+    function estimate() {
+      var d = dur($("#b-duration").value) || C.durations[0], s = $("#b-service").value, rec = $("#b-recurring").value;
+      var hours = d.hours, line1;
+      if (worker) line1 = R(worker.rate * hours) + " <span class='small'>(" + R(worker.rate) + "/hr x " + hours + " hrs)</span>";
+      else if (svc(s)) line1 = R(svc(s).rate[0] * hours) + " &ndash; " + R(svc(s).rate[1] * hours) + ' <span class="small">(' + hours + " hrs, depends on worker)</span>";
+      else line1 = '<span class="small">Choose a service</span>';
+      var fee = C.fees[d.fee];
+      if (rec !== "none" && d.id !== "week") fee = C.fees.recurring;
+      var feeTxt = invite ? R(0) + ' <span class="small">(first booking free, invited by your worker)</span>' : R(fee) + (rec !== "none" && d.id !== "week" ? ' <span class="small">per visit</span>' : "");
+      $("#est").innerHTML = '<div class="eline"><span>Worker’s rate (paid directly to your worker after the job)</span><b>' + line1 + "</b></div>" +
+        '<div class="eline"><span>PhandaHands booking fee (secures your booking, guarantee and support)</span><b>' + feeTxt + "</b></div>" +
+        '<p class="small">Plus members pay no booking fee on up to ' + C.plus.includedBookings + " bookings a month. Every " + C.loyaltyEvery + "th booking fee is free.</p>";
+      return { line1: line1.replace(/<[^>]+>/g, ""), fee: invite ? 0 : fee };
+    }
+    form.addEventListener("input", estimate); form.addEventListener("change", estimate);
+    if (wid) {
+      loadWorkers().then(function (all) {
+        worker = all.filter(function (x) { return x.id === wid; })[0];
+        if (worker) {
+          $("#b-worker").innerHTML = '<div class="card wsel">' + avatar(worker) + "<div><b>" + esc(worker.firstName) + "</b> &middot; " + R(worker.rate) + "/hr<br>" + stars(worker) +
+            (invite ? '<br><span class="badge ok">Invited by ' + esc(worker.firstName) + ": first booking fee free</span>" : "") + "</div></div>";
+          setServices((C.services || []).filter(function (s) { return worker.services.indexOf(s.id) > -1; }));
+          if (worker.services.length === 1) $("#b-service").value = worker.services[0];
+        }
+        estimate();
+      });
+    }
+    estimate();
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var est = estimate(), d = dur($("#b-duration").value), rec = $("#b-recurring");
+      var name = $("#b-name").value.trim(), ph = phone($("#b-phone").value);
+      var lines = ["*New booking request - PhandaHands*",
+        "Worker: " + (worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"),
+        "Service: " + svcLabel($("#b-service").value),
+        "Duration: " + d.label,
+        "Date: " + ddmmyyyy($("#b-date").value) + " at " + $("#b-time").value,
+        "Recurring: " + rec.options[rec.selectedIndex].text,
+        "Suburb: " + $("#b-suburb").value,
+        "Address: " + $("#b-address").value.trim(),
+        "Notes: " + ($("#b-notes").value.trim() || "-"),
+        "Name: " + name, "Phone: " + ph, "Email: " + ($("#b-email").value.trim() || "-"),
+        "Referral code: " + ($("#b-ref").value.trim() || "-"),
+        invite ? "Invited by worker: " + invite + " (first booking fee free)" : "",
+        "Estimate - worker's rate: " + est.line1, "Estimate - booking fee: " + R(est.fee),
+        worker ? "Rebook link: " + C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id) : ""];
+      sendAndThank("booking", lines.filter(Boolean).join(NL), { worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) });
+    });
+  }
+
+  /* ---------- thank you ---------- */
+  function initThanks() {
+    var d = {}; try { d = JSON.parse(sessionStorage.getItem("ph_last") || "{}"); } catch (e) {}
+    var box = $("#thanks"), html = "";
+    var resend = d.msg ? '<p><a class="btn ghost" href="' + waUrl(d.msg) + '" target="_blank" rel="noopener">WhatsApp didn’t open? Tap to send</a></p>' : "";
+    if (d.type === "join") {
+      html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us on WhatsApp.</p>" +
+        "<ol><li><b>Send us your photo and a copy of your ID on WhatsApp</b> to " + esc(C.whatsappDisplay) + ".</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
+        '<p class="small">Tip: invite your existing clients. Their first booking fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
+    } else if (d.type === "business") {
+      html = "<h1>Quote request sent</h1><p>We will reply on WhatsApp within " + C.confirmHours + " working hours with available workers and a quote.</p>" + resend;
+    } else {
+      html = "<h1>Request sent" + (d.name ? ", " + esc(d.name) : "") + "!</h1><p>Here is what happens next:</p>" +
+        "<ol><li>We confirm your worker’s availability on WhatsApp (usually within " + C.confirmHours + " hours).</li>" +
+        "<li>You pay the booking fee by EFT or SnapScan to lock in your booking.</li>" +
+        "<li>We introduce you and your worker on WhatsApp.</li><li>After the job, pay your worker directly and leave a review.</li></ol>" +
+        '<div id="pay-details" class="card"></div>' + resend +
+        (d.worker ? '<p><a class="btn big" href="/book.html?worker=' + encodeURIComponent(d.worker) + '">Book ' + esc(d.workerName) + " again</a></p>" : "") +
+        (d.ref ? '<div class="card hl"><b>Your referral code: ' + esc(d.ref) + "</b><p class='small'>Share it. When a friend books with it, you both get " + R(C.referral.customerDiscount) + ' off your next booking fee.</p><a class="btn small" href="https://wa.me/?text=' +
+          encodeURIComponent("I use PhandaHands to book trusted workers. Use my code " + d.ref + " for R" + C.referral.customerDiscount + " off: " + C.siteUrl + "/book.html?ref=" + d.ref) + '" target="_blank" rel="noopener">Share on WhatsApp</a></div>' : "");
+    }
+    box.innerHTML = html;
+  }
+
+  /* ---------- join ---------- */
+  function initJoin() {
+    var form = $("#join");
+    $("#j-area").innerHTML = opts(allSuburbs(), "", "Choose your area");
+    $("#j-travel").innerHTML = checks("travel", allSuburbs());
+    $("#j-services").innerHTML = checks("services", (C.services || []).map(function (s) { return { v: s.id, l: s.label }; }));
+    $("#j-days").innerHTML = checks("days", DAYS);
+    $("#j-langs").innerHTML = checks("langs", C.languages || []);
+    function hint() {
+      var sel = checked(form, "services");
+      $("#j-hint").innerHTML = sel.length ? "Suggested: " + sel.map(function (id) { var s = svc(id); return s.label + " " + R(s.rate[0]) + "&ndash;" + R(s.rate[1]) + "/hr"; }).join(" &middot; ") : "Choose your services to see suggested rates.";
+    }
+    form.addEventListener("change", hint); hint();
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var sv = checked(form, "services");
+      if (!sv.length) { alertBox("#j-err", "Please choose at least one service."); return; }
+      var v = function (id) { return $(id).value.trim(); };
+      var lines = ["*New worker registration - PhandaHands*", "Full name: " + v("#j-name"), "ID number: " + v("#j-id"), "WhatsApp: " + phone(v("#j-phone")),
+        "Area: " + v("#j-area"), "Will travel to: " + (checked(form, "travel").join(", ") || "-"), "Services: " + sv.map(svcLabel).join(", "),
+        "Experience: " + v("#j-exp") + " years", "Hourly rate: R" + v("#j-rate"), "Available: " + (checked(form, "days").join(", ") || "-"),
+        "Languages: " + (checked(form, "langs").concat(v("#j-otherlang") ? [v("#j-otherlang")] : []).join(", ") || "-"), "Bio: " + v("#j-bio"),
+        "Reference 1: " + v("#j-r1n") + ", " + phone(v("#j-r1p")), "Reference 2: " + v("#j-r2n") + ", " + phone(v("#j-r2p")),
+        "POPIA consent for ID and reference checks: YES", "Agrees to Worker Terms: YES", "I will send my photo and ID copy on WhatsApp next."];
+      sendAndThank("join", lines.join(NL), { name: v("#j-name").split(" ")[0] });
+    });
+  }
+  function alertBox(sel, msg) { var el = $(sel); if (el) { el.textContent = msg; el.hidden = false; el.scrollIntoView({ block: "center" }); } }
+
+  /* ---------- business ---------- */
+  function initBusiness() {
+    var form = $("#biz");
+    $("#z-service").innerHTML = opts((C.services || []).map(function (s) { return { v: s.id, l: s.label }; }), "", "Choose service");
+    $("#z-duration").innerHTML = opts((C.durations || []).map(function (d) { return { v: d.id, l: d.label }; }).concat([{ v: "ongoing", l: "Ongoing / contract" }]), "full");
+    function est() {
+      var s = svc($("#z-service").value), d = dur($("#z-duration").value), n = parseInt($("#z-workers").value, 10) || 1;
+      if (!s || !d) { $("#z-est").innerHTML = '<span class="small">Choose a service and duration for an estimate.</span>'; return ""; }
+      var mid = (s.rate[0] + s.rate[1]) / 2, job = mid * d.hours * n, fee = Math.max(C.fees.businessMin, job * C.fees.businessPct / 100);
+      var t = "Estimated job value " + R(job) + " (" + n + " x " + d.hours + " hrs x ~" + R(mid) + "/hr). Booking fee: " + R(fee) + " (" + C.fees.businessPct + "%, min " + R(C.fees.businessMin) + ").";
+      $("#z-est").textContent = t; return t;
+    }
+    form.addEventListener("input", est); form.addEventListener("change", est); est();
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = function (id) { return $(id).value.trim(); }, dd = $("#z-duration");
+      var lines = ["*Business quote request - PhandaHands*", "Company: " + v("#z-company"), "Service: " + svcLabel(v("#z-service")), "Workers needed: " + v("#z-workers"),
+        "Duration: " + dd.options[dd.selectedIndex].text, "Site address: " + v("#z-address"), "Start date: " + ddmmyyyy(v("#z-date")),
+        "Contact: " + v("#z-name") + ", " + phone(v("#z-phone")) + ", " + (v("#z-email") || "-"), "Notes: " + (v("#z-notes") || "-"), est()];
+      sendAndThank("business", lines.join(NL), { name: v("#z-name") });
+    });
+  }
+
+  /* ---------- home ---------- */
+  function initHome() {
+    var box = $("#home-workers"); if (!box) return;
+    loadWorkers().then(function (all) { box.innerHTML = sortWorkers(all).slice(0, 3).map(card).join(""); });
+  }
+
+  header(); footer(); fillConfig();
+  var page = document.body.getAttribute("data-page");
+  var map = { workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, home: initHome };
+  if (map[page]) map[page]();
+  if (page === "thanks") fillConfig();
+})();
