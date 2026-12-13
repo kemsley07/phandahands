@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Find a worker | PhandaHands</title>
+<meta name="description" content="Browse vetted, independent cleaners, painters, gardeners and handymen in Durban, Pietermaritzburg and the KZN South Coast.">
+<link rel="canonical" href="https://phandahands.co.za/workers.html">
+<meta name="theme-color" content="#1F5C3A">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="workers">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Find a worker</h1>
+<p class="muted">Every worker is ID- and reference-checked. You see first names only. Once your booking fee is paid, we introduce you on WhatsApp.</p>
+<form id="filters" class="filters" onsubmit="return false">
+<div class="f"><label for="f-service">Service</label><select id="f-service"></select></div>
+<div class="f"><label for="f-area">Area</label><select id="f-area"></select></div>
+<div class="f"><label for="f-min">Min R/hr</label><input id="f-min" type="number" inputmode="numeric" min="0" placeholder="40"></div>
+<div class="f"><label for="f-max">Max R/hr</label><input id="f-max" type="number" inputmode="numeric" min="0" placeholder="90"></div>
+<div class="f"><label for="f-day">Available</label><select id="f-day"></select></div>
+</form>
+<p id="count" class="small"></p>
+<div id="results" class="grid two"><p>Loading workers...</p></div>
+<div class="card guarantee"><b>PhandaHands Guarantee:</b> free replacement if your worker can&#39;t make it, a free re-do if the job isn&#39;t right (report within 24 hrs), and every worker ID- and reference-checked. <a href="/faq.html">Learn more</a></div>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
