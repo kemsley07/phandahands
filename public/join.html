@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Become a worker | PhandaHands</title>
+<meta name="description" content="Cleaners, painters, gardeners and handymen in KZN: join PhandaHands free, keep 100% of your rate and get more clients.">
+<link rel="canonical" href="https://phandahands.co.za/join.html">
+<meta name="theme-color" content="#1F5C3A">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="join">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Become a PhandaHands worker</h1>
+<p class="muted">Free to join. You stay independent: you set your rate, choose your days and get paid directly by the client.</p>
+<div class="grid two">
+<div class="card"><h3>Keep 100% of your rate</h3><p>Clients pay you directly after the job. We never take a cut of your rate.</p></div>
+<div class="card"><h3>Choose your hours</h3><p>Pick the days and areas that suit you. Say yes only to jobs you want.</p></div>
+<div class="card"><h3>Get more clients</h3><p>We bring you bookings from homes and businesses near you.</p></div>
+<div class="card"><h3>Top workers get more bookings</h3><p>Good reviews and completed PhandaHands jobs push you up the list. Want extra visibility? A <a href="/pricing.html">Featured listing</a> is optional.</p></div>
+</div>
+<div class="card hl"><h3>Bring your own clients</h3><p>Already have clients? Invite them to book you through PhandaHands. Their first booking fee is free, and every job counts toward your reviews and ranking. You also get <span data-c="referral.workerCredit" data-fmt="r">R50</span> credit toward a Featured listing for each new client you bring.</p></div>
+<h2>Register</h2>
+<form id="join">
+<div class="f"><label for="j-name">Full name</label><input id="j-name" autocomplete="name" required></div>
+<div class="f"><label for="j-id">SA ID number</label><input id="j-id" inputmode="numeric" minlength="13" maxlength="13" pattern="[0-9]{13}" title="13-digit ID number" required></div>
+<div class="f"><label for="j-phone">WhatsApp number</label><input id="j-phone" type="tel" inputmode="tel" required></div>
+<div class="f"><label for="j-area">Where do you live?</label><select id="j-area" required></select></div>
+<div class="f"><label>Areas you can travel to</label><div id="j-travel" class="checks"></div></div>
+<div class="f"><label>Services you offer</label><div id="j-services" class="checks"></div></div>
+<div class="two-col">
+<div class="f"><label for="j-exp">Years of experience</label><input id="j-exp" type="number" min="0" inputmode="numeric" required></div>
+<div class="f"><label for="j-rate">Your hourly rate (R)</label><input id="j-rate" type="number" min="20" inputmode="numeric" required></div>
+</div>
+<p id="j-hint" class="small"></p>
+<div class="f"><label>Days available</label><div id="j-days" class="checks"></div></div>
+<div class="f"><label>Languages</label><div id="j-langs" class="checks"></div><input id="j-otherlang" placeholder="Other language (optional)"></div>
+<div class="f"><label for="j-bio">Short bio</label><textarea id="j-bio" maxlength="300" placeholder="What you are good at, in 2-3 sentences" required></textarea></div>
+<h3>Two references</h3>
+<p class="small">Past clients or employers we can phone.</p>
+<div class="two-col">
+<div class="f"><label for="j-r1n">Reference 1 name</label><input id="j-r1n" required></div>
+<div class="f"><label for="j-r1p">Reference 1 phone</label><input id="j-r1p" type="tel" required></div>
+<div class="f"><label for="j-r2n">Reference 2 name</label><input id="j-r2n" required></div>
+<div class="f"><label for="j-r2p">Reference 2 phone</label><input id="j-r2p" type="tel" required></div>
+</div>
+<label class="chk"><input type="checkbox" required> I agree that PhandaHands may check my ID and contact my references, and keep this information as set out in the <a href="/privacy.html">Privacy Policy</a> (POPIA).</label>
+<label class="chk"><input type="checkbox" required> I have read and agree to the <a href="/worker-terms.html">Worker Terms</a>.</label>
+<p id="j-err" class="err" hidden></p>
+<button class="btn big" type="submit">Send registration on WhatsApp</button>
+<p class="small">After sending, please WhatsApp us a clear photo of yourself and a copy of your ID.</p>
+</form>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
