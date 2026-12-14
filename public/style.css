@@ -90,3 +90,6 @@ summary{font-weight:700;cursor:pointer}
 .fgrid{display:grid;gap:20px;grid-template-columns:1fr 1fr}
 @media(min-width:860px){.fgrid{grid-template-columns:2fr 1fr 1fr 1.4fr}}
 .copy{margin-top:20px;border-top:1px solid rgba(255,255,255,.15);padding-top:14px}
+
+.f.check label{display:flex;gap:.5rem;align-items:flex-start;font-weight:600;cursor:pointer}
+.f.check input{width:auto;margin:.2rem 0 0;flex:none}
