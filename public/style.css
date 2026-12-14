@@ -13,7 +13,8 @@ main.wrap{padding-top:20px;padding-bottom:40px}
 /* header */
 #hdr{background:var(--g);color:#fff;position:sticky;top:0;z-index:10;min-height:56px}
 .nav{display:flex;align-items:center;justify-content:space-between;min-height:56px;flex-wrap:wrap}
-.logo{font-weight:800;font-size:1.3rem;color:#fff;text-decoration:none}
+.logo{display:inline-flex;align-items:center;font-weight:800;font-size:1.3rem;color:#fff;text-decoration:none}
+.logo img{width:34px;height:34px;flex:none;margin-right:9px}
 .logo span{color:var(--y)}
 .menu{background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:8px;padding:6px 12px;font:inherit}
 .nav nav{display:none;width:100%;padding:8px 0 14px}
