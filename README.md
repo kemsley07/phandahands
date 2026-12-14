@@ -2,7 +2,19 @@
 
 Trusted hands, found in minutes. Plain HTML/CSS/JS site for phandahands.co.za, hosted on Cloudflare Workers (static assets). Every push to "main" redeploys automatically.
 
-All site files live in "/public". "wrangler.jsonc" (root) tells Cloudflare to serve that folder.
+All site files live in "/public". "wrangler.jsonc" (root) tells Cloudflare to serve that folder. "src/index.js" is a small Worker that handles Ozow payments (/api/ozow/...).
+
+## Ozow payments
+
+Clients pay on /pay.html (the booking thank-you links there with the amount filled in when the total is fixed; otherwise send the client a link like /pay.html?ref=PH-261214-AB12&amount=450).
+
+Switch it on in Cloudflare: Workers & Pages > phandahands > Settings > Variables and Secrets. Add these as type **Secret**:
+
+- OZOW_SITE_CODE: from your Ozow merchant dashboard
+- OZOW_PRIVATE_KEY: from your Ozow merchant dashboard (merchant details)
+- OZOW_IS_TEST: "true" to test (no real money), "false" to go live
+
+In the Ozow dashboard you can leave the site's notify/success/cancel/error URLs blank: the site sends them with every payment. Payments show in your Ozow dashboard; results are also logged in the Worker's logs.
 
 ## Change fees, prices, areas or contact details
 
@@ -14,7 +26,7 @@ Everything lives in **public/config.js**. Lines marked "[EDIT]" are the ones to 
 - **Plus, Featured, referral and loyalty**: "plus", "featured", "referral", "loyaltyEvery".
 - **Suggested worker rates**: the "rate" range on each item in "services".
 - **Areas**: add or remove suburbs in "regions". They appear in every area dropdown and filter.
-- **Bank / EFT / SnapScan**: the "payment" block.
+- **Web3Forms key**: "web3formsKey". The worker registration, booking and business quote forms email phandahands@gmail.com through it.
 
 To edit on GitHub: open the file, click the pencil icon, change the value, then **Commit changes**. The live site updates within a minute or two.
 
@@ -28,7 +40,7 @@ Workers are stored in **public/workers.json** (a list). Only workers with "appro
    - "id": unique, lowercase, e.g. "lindiwe-04"
    - "firstName": first name only (never surname)
    - "photo": image URL or path, e.g. "/img/lindiwe.jpg" (upload the photo to public/img/). Leave "" to show an initial.
-   - "services": ids from config.js: cleaning, office, gardening, labour, moving, painting, handyman
+   - "services": ids from config.js: cleaning, office, gardening, labour, moving, painting, handyman, promoter (business only)
    - "areas": suburb names exactly as in config.js
    - "rate", "experienceYears", "languages", "days" (Mon, Tue, Wed, Thu, Fri, Sat, Sun), "bio"
    - "verifiedId", "verifiedRefs": true once checked

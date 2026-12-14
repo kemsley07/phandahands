@@ -13,9 +13,11 @@
 <header id="hdr"></header>
 <main class="wrap">
 <h1>Workers for your business</h1>
-<p class="muted">Office cleaners, general labourers, painters and handymen for a day, a week or longer. All ID- and reference-checked.</p>
+<p class="muted">Office cleaners, promoters, general labourers, painters and handymen for a day, a week or longer. All ID- and reference-checked.</p>
 <div class="card">Booking fee: <b><span data-c="fees.businessPct">10</span>% of the job value</b>, minimum <b><span data-c="fees.businessMin" data-fmt="r">R99</span></b>. You pay PhandaHands and we pay the workers, with escrow on longer contracts. You supply all tools, products and protective equipment for the job.</div>
 <form id="biz">
+<input type="hidden" name="from_name" value="PhandaHands Website">
+<input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
 <div class="f"><label for="z-company">Company name</label><input id="z-company" autocomplete="organization" required></div>
 <div class="f"><label for="z-service">Service</label><select id="z-service" required></select></div>
 <div class="two-col">
@@ -31,7 +33,8 @@
 </div>
 <div class="f"><label for="z-notes">Details (optional)</label><textarea id="z-notes" placeholder="Size of site, hours, tools or PPE needed"></textarea></div>
 <p id="z-est" class="card"></p>
-<button class="btn big" type="submit">Request a quote on WhatsApp</button>
+<p id="z-err" class="err" hidden></p>
+<button class="btn big" type="submit">Request a quote</button>
 </form>
 </main>
 <footer id="ftr"></footer>

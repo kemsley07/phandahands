@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pay for your booking | PhandaHands</title>
+<meta name="description" content="Pay for your PhandaHands booking securely with Ozow instant EFT.">
+<link rel="canonical" href="https://phandahands.co.za/pay.html">
+<meta name="theme-color" content="#1F5C3A">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="pay">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Pay for your booking</h1>
+<p class="muted">Pay securely with Ozow instant EFT straight from your banking app. No card or cash needed. You pay PhandaHands and we pay your worker.</p>
+<form id="pay" class="card">
+<div class="f"><label for="p-ref">Booking reference</label><input id="p-ref" placeholder="e.g. PH-241226-AB12" maxlength="30" required></div>
+<div class="f"><label for="p-amount">Amount (R)</label><input id="p-amount" type="number" min="10" max="50000" step="0.01" inputmode="decimal" required></div>
+<div class="f"><label for="p-name">Your name</label><input id="p-name" autocomplete="name" required></div>
+<div class="f"><label for="p-phone">Phone</label><input id="p-phone" type="tel" inputmode="tel" autocomplete="tel" required></div>
+<p id="p-err" class="err" hidden></p>
+<button class="btn big" type="submit">Pay with Ozow</button>
+<p class="small">Use the booking reference and amount we sent you when we confirmed your worker. By paying you agree to our <a href="/terms.html">Terms of Use</a> and <a href="/cancellation.html">Cancellation Policy</a>.</p>
+</form>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

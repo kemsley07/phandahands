@@ -37,7 +37,8 @@ window.PH_CONFIG = {
     { id: "labour", label: "General labour", rate: [40, 55] },
     { id: "moving", label: "Moving help", rate: [40, 55] },
     { id: "painting", label: "Painting", rate: [55, 75] },
-    { id: "handyman", label: "Handyman", rate: [60, 90] }
+    { id: "handyman", label: "Handyman", rate: [60, 90] },
+    { id: "promoter", label: "Promoter", rate: [50, 70], businessOnly: true } // businessOnly: offered on the business form, not household bookings
   ],
 
   regions: [                                         // [EDIT] launch areas
@@ -64,11 +65,7 @@ window.PH_CONFIG = {
   ],
 
   payment: {
-    bankName: "[EDIT] Bank name",
-    accountName: "[EDIT] PhandaHands (Pty) Ltd",
-    accountNumber: "[EDIT] 0000000000",
-    branchCode: "[EDIT] 000000",
-    reference: "Your phone number",                  // [EDIT]
-    snapscanUrl: "https://pos.snapscan.io/qr/EDIT"   // [EDIT] SnapScan link
+    provider: "Ozow",                                // payments go through Ozow (instant EFT). Keys are set in Cloudflare, see README.
+    payPage: "/pay.html"
   }
 };

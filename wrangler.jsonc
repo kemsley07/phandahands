@@ -1,1 +1,6 @@
-{ "name": "phandahands", "compatibility_date": "2026-12-01", "assets": { "directory": "./public" } }
+{
+  "name": "phandahands",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] }
+}

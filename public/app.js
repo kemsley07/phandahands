@@ -33,6 +33,7 @@
     }).join("");
   }
   function checked(form, name) { return $$('input[name="' + name + '"]:checked', form).map(function (i) { return i.value; }); }
+  var WA_ON = !!C.whatsapp && !/^270+$/.test(C.whatsapp);
   function waUrl(text) { return "https://wa.me/" + C.whatsapp + "?text=" + encodeURIComponent(text); }
   function sendAndThank(type, msg, extra) {
     var data = extra || {}; data.type = type; data.msg = msg;
@@ -70,6 +71,16 @@
     box.style.scrollMarginTop = "90px";
     box.scrollIntoView({ block: "start" });
   }
+  function bookingRef() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    var abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = "";
+    for (var i = 0; i < 4; i++) r += abc.charAt(Math.floor(Math.random() * abc.length));
+    return "PH-" + String(d.getFullYear()).slice(2) + p(d.getMonth() + 1) + p(d.getDate()) + "-" + r;
+  }
+  function payUrl(ref, amount, name, ph) {
+    var q = new URLSearchParams(); if (ref) q.set("ref", ref); if (amount) q.set("amount", amount.toFixed(2)); if (name) q.set("name", name); if (ph) q.set("phone", ph);
+    return "/pay.html?" + q.toString();
+  }
   function refCode(name, ph) {
     var n = (name || "").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "PH";
     var d = (ph || "").replace(/[^0-9]/g, "").slice(-3);
@@ -99,7 +110,7 @@
     var areas = (C.areaPages || []).map(function (a) { return '<a href="/' + a.slug + '.html">' + esc(a.label) + "</a>"; }).join("");
     f.innerHTML = '<div class="wrap fgrid"><div><div class="logo">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
       '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent. Customers pay PhandaHands and we pay the worker.</p>' +
-      '<p><a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br><a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
+      '<p>' + (WA_ON ? '<a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br>' : "") + '<a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
       '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a></div>' +
       '<div><h4>Legal</h4><a href="/terms.html">Terms of use</a><a href="/worker-terms.html">Worker terms</a><a href="/privacy.html">Privacy (POPIA)</a><a href="/cancellation.html">Cancellation policy</a></div>' +
       '<div><h4>Areas</h4>' + areas + "</div></div>" +
@@ -111,15 +122,15 @@
       if (v == null) return;
       el.textContent = el.getAttribute("data-fmt") === "r" ? R(v) : v;
     });
-    $$("[data-wa]").forEach(function (a) { a.href = waUrl(a.getAttribute("data-wa") || "Hi PhandaHands"); });
+    $$("[data-wa]").forEach(function (a) {
+      if (WA_ON) a.href = waUrl(a.getAttribute("data-wa") || "Hi PhandaHands");
+      else { a.href = "mailto:" + C.email; if (/whatsapp/i.test(a.textContent)) a.textContent = "Email us"; }
+    });
+    if (!WA_ON) $$('[data-c="whatsappDisplay"]').forEach(function (el) { var c = el.closest(".card"); if (c) c.hidden = true; });
     var rates = $("#rate-table");
     if (rates) rates.innerHTML = (C.services || []).map(function (s) {
       return "<tr><td>" + esc(s.label) + "</td><td>" + R(s.rate[0]) + " &ndash; " + R(s.rate[1]) + " /hr</td></tr>";
     }).join("");
-    var pay = $("#pay-details");
-    if (pay && C.payment) pay.innerHTML = "<p><b>EFT:</b> " + esc(C.payment.bankName) + ", " + esc(C.payment.accountName) +
-      ", Acc " + esc(C.payment.accountNumber) + ", Branch " + esc(C.payment.branchCode) + ". Reference: " + esc(C.payment.reference) +
-      '</p><p><a class="btn small" href="' + esc(C.payment.snapscanUrl) + '" target="_blank" rel="noopener">Pay with SnapScan</a></p>';
     var ps = $("#plus-save");
     if (ps) {
       var n = C.plus.includedBookings, payg = n * C.fees.fullDay, save = payg - C.plus.monthly;
@@ -200,7 +211,7 @@
     $("#b-duration").innerHTML = opts((C.durations || []).map(function (d) { return { v: d.id, l: d.label }; }), "half");
     $("#b-suburb").innerHTML = opts(allSuburbs(), "", "Choose suburb");
     function setServices(list) { $("#b-service").innerHTML = opts(list.map(function (s) { return { v: s.id, l: s.label }; }), qs("service") || "", "Choose service"); }
-    setServices(C.services || []);
+    setServices((C.services || []).filter(function (s) { return !s.businessOnly; }));
     if (qs("ref")) $("#b-ref").value = qs("ref");
     function estimate() {
       var d = dur($("#b-duration").value) || C.durations[0], s = $("#b-service").value, rec = $("#b-recurring").value;
@@ -220,7 +231,7 @@
         (tr ? '<div class="eline"><span>Transport sponsorship (paid in full to your worker)</span><b>' + R(tr) + (days > 1 ? ' <span class="small">(' + days + " days)</span>" : "") + "</b></div>" : "") +
         (total ? '<div class="eline"><span><b>Total you pay PhandaHands</b>' + (rec !== "none" && d.id !== "week" ? " (per visit)" : "") + "</span><b>" + total + "</b></div>" : "") +
         '<p class="small">One payment, no cash needed. Weekly and longer bookings are held in escrow and released to your worker as the work is done. Plus members pay no booking fee on up to ' + C.plus.includedBookings + " bookings a month. Every " + C.loyaltyEvery + "th booking fee is free.</p>";
-      return { line1: line1.replace(/<[^>]+>/g, ""), fee: f0, transport: tr, total: total.replace(/&ndash;/g, "-") };
+      return { line1: line1.replace(/<[^>]+>/g, ""), fee: f0, transport: tr, total: total.replace(/&ndash;/g, "-"), fixed: lo && lo === hi ? lo + f0 + tr : 0 };
     }
     form.addEventListener("input", estimate); form.addEventListener("change", estimate);
     if (wid) {
@@ -240,7 +251,9 @@
       e.preventDefault();
       var est = estimate(), d = dur($("#b-duration").value), rec = $("#b-recurring");
       var name = $("#b-name").value.trim(), ph = phone($("#b-phone").value);
+      var bref = bookingRef();
       var fields = [
+        ["Booking reference", bref],
         ["Worker", worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"],
         ["Service", svcLabel($("#b-service").value)],
         ["Duration", d.label],
@@ -260,7 +273,7 @@
       if (est.total) fields.push(["Estimate - total", est.total]);
       if (worker) fields.push(["Rebook link", C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id)]);
       var em = $("#b-email").value.trim(); if (em) fields.push(["replyto", em]);
-      var d0 = { type: "booking", worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) };
+      var d0 = { type: "booking", bookRef: bref, amount: est.fixed, phone: ph, worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) };
       sendEmail(form, "New Client Booking Request - PhandaHands", fields, "#b-err", function () { showThanks(form, d0); });
     });
   }
@@ -275,16 +288,18 @@
     var resend = !inline && d.msg ? '<p><a class="btn ghost" href="' + waUrl(d.msg) + '" target="_blank" rel="noopener">WhatsApp didn’t open? Tap to send</a></p>' : "";
     if (d.type === "join") {
       html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us" + (inline ? "." : " on WhatsApp.") + "</p>" +
-        "<ol><li><b>Send us your photo and a copy of your ID on WhatsApp</b> to " + esc(C.whatsappDisplay) + ".</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
+        "<ol><li>" + (WA_ON ? "<b>Send us your photo and a copy of your ID on WhatsApp</b> to " + esc(C.whatsappDisplay) + "." : "<b>We will contact you on WhatsApp</b> to collect your photo and a copy of your ID.") + "</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
         '<p class="small">Tip: invite your existing clients. Their first booking fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
     } else if (d.type === "business") {
-      html = "<h1>Quote request sent</h1><p>We will reply on WhatsApp within " + C.confirmHours + " working hours with available workers and a quote.</p>" + resend;
+      html = "<h1>Quote request sent</h1><p>We will reply within " + C.confirmHours + " working hours with available workers and a quote.</p>" + resend;
     } else {
       html = "<h1>Request sent" + (d.name ? ", " + esc(d.name) : "") + "!</h1><p>Here is what happens next:</p>" +
         "<ol><li>We confirm your worker’s availability on WhatsApp (usually within " + C.confirmHours + " hours).</li>" +
-        "<li>You make one payment to PhandaHands by EFT or SnapScan to lock in your booking. No cash needed.</li>" +
+        "<li>You make one payment to PhandaHands online with Ozow instant EFT to lock in your booking. No cash needed.</li>" +
         "<li>We introduce you to your worker.</li><li>We pay your worker. You leave a review.</li></ol>" +
-        '<div id="pay-details" class="card"></div>' + resend +
+        (d.bookRef ? '<div class="card"><p><b>Your booking reference: ' + esc(d.bookRef) + "</b></p>" +
+          (d.amount ? "<p>Total: <b>" + R(d.amount) + '</b>. You can pay now to lock in your booking. If your worker is not available, we will refund you in full.</p><p><a class="btn" href="' + payUrl(d.bookRef, d.amount, d.name, d.phone) + '">Pay ' + R(d.amount) + " now with Ozow</a></p>"
+            : "<p>Once we confirm your worker we will send you the final amount and a link to pay securely with Ozow.</p>") + "</div>" : "") + resend +
         (d.worker ? '<p><a class="btn big" href="/book.html?worker=' + encodeURIComponent(d.worker) + '">Book ' + esc(d.workerName) + " again</a></p>" : "") +
         (d.ref ? '<div class="card hl"><b>Your referral code: ' + esc(d.ref) + "</b><p class='small'>Share it. When a friend books with it, you both get " + R(C.referral.customerDiscount) + ' off your next booking fee.</p><a class="btn small" href="https://wa.me/?text=' +
           encodeURIComponent("I use PhandaHands to book trusted workers. Use my code " + d.ref + " for R" + C.referral.customerDiscount + " off: " + C.siteUrl + "/book.html?ref=" + d.ref) + '" target="_blank" rel="noopener">Share on WhatsApp</a></div>' : "");
@@ -339,11 +354,46 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var v = function (id) { return $(id).value.trim(); }, dd = $("#z-duration");
-      var lines = ["*Business quote request - PhandaHands*", "Company: " + v("#z-company"), "Service: " + svcLabel(v("#z-service")), "Workers needed: " + v("#z-workers"),
-        "Duration: " + dd.options[dd.selectedIndex].text, "Site address: " + v("#z-address"), "Start date: " + ddmmyyyy(v("#z-date")),
-        "Contact: " + v("#z-name") + ", " + phone(v("#z-phone")) + ", " + (v("#z-email") || "-"), "Notes: " + (v("#z-notes") || "-"), est()];
-      sendAndThank("business", lines.join(NL), { name: v("#z-name") });
+      var em = v("#z-email"), fields = [["Company", v("#z-company")], ["Service", svcLabel(v("#z-service"))], ["Workers needed", v("#z-workers")],
+        ["Duration", dd.options[dd.selectedIndex].text], ["Site address", v("#z-address")], ["Start date", ddmmyyyy(v("#z-date"))],
+        ["Contact person", v("#z-name")], ["Phone", phone(v("#z-phone"))], ["Email", em], ["Details", v("#z-notes")], ["Estimate", est()]];
+      if (em) fields.push(["replyto", em]);
+      sendEmail(form, "New Business Quote Request - PhandaHands", fields, "#z-err", function () { showThanks(form, { type: "business", name: v("#z-name") }); });
     });
+  }
+
+  /* ---------- payments (Ozow) ---------- */
+  function initPay() {
+    var form = $("#pay"), btn = $('button[type="submit"]', form);
+    ["ref", "amount", "name", "phone"].forEach(function (k) { var v = qs(k); if (v) $("#p-" + k).value = v; });
+    fetch("/api/ozow/status").then(function (r) { return r.json(); }).then(function (st) {
+      if (!st.enabled) alertBox("#p-err", "Online payments are being set up. Please contact us on " + C.email + " to pay for your booking.");
+      else if (st.test) $("h1").insertAdjacentHTML("afterend", '<p class="badge warn">TEST MODE: no real money is taken</p>');
+    }).catch(function () {});
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      $("#p-err").hidden = true; btn.disabled = true; var label = btn.textContent; btn.textContent = "Connecting to Ozow...";
+      fetch("/api/ozow/start", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: $("#p-ref").value.trim(), amount: $("#p-amount").value, name: $("#p-name").value.trim(), phone: phone($("#p-phone").value) }) })
+        .then(function (r) { return r.json(); }).then(function (j) {
+          if (!j.ok) throw new Error(j.error || "");
+          var f = document.createElement("form"); f.method = "POST"; f.action = j.action;
+          Object.keys(j.fields).forEach(function (k) { var i = document.createElement("input"); i.type = "hidden"; i.name = k; i.value = j.fields[k]; f.appendChild(i); });
+          document.body.appendChild(f); f.submit();
+        }).catch(function (err) {
+          btn.disabled = false; btn.textContent = label;
+          alertBox("#p-err", (err && err.message) || "Sorry, we could not start your payment. Please try again.");
+        });
+    });
+  }
+  function initPaid() {
+    var st = qs("status") || "", ref = qs("ref") || "", amt = parseFloat(qs("amount")) || 0, box = $("#paid");
+    var refTxt = ref ? " for booking <b>" + esc(ref) + "</b>" : "";
+    var retry = '<p><a class="btn" href="' + payUrl(ref, amt) + '">Try again</a></p>';
+    if (st === "complete") box.innerHTML = "<h1>Payment received</h1><p>Thank you. Your payment" + (amt ? " of <b>" + R(amt) + "</b>" : "") + refTxt + " was successful. We will introduce you to your worker and pay them once the job is done.</p>";
+    else if (st === "cancelled") box.innerHTML = "<h1>Payment cancelled</h1><p>Your payment" + refTxt + " was cancelled and no money was taken.</p>" + retry;
+    else if (st === "pendinginvestigation" || st === "pending") box.innerHTML = "<h1>Payment pending</h1><p>Your payment" + refTxt + " is being checked by your bank. We will let you know as soon as it clears.</p>";
+    else box.innerHTML = "<h1>Payment not completed</h1><p>Something went wrong with your payment" + refTxt + ". No money was taken. Please try again, or contact us on " + esc(C.email) + ".</p>" + retry;
   }
 
   /* ---------- home ---------- */
@@ -354,7 +404,7 @@
 
   header(); footer(); fillConfig();
   var page = document.body.getAttribute("data-page");
-  var map = { workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, home: initHome };
+  var map = { workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, home: initHome, pay: initPay, paid: initPaid };
   if (map[page]) map[page]();
   if (page === "thanks") fillConfig();
 })();
