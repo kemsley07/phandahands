@@ -109,7 +109,7 @@
   /* ---------- layout ---------- */
   function header() {
     var h = $("#hdr"); if (!h) return;
-    h.innerHTML = '<div class="wrap nav"><a class="logo" href="/"><img src="/logo.svg" alt="" width="34" height="34">Phanda<span>Hands</span></a>' +
+    h.innerHTML = '<div class="wrap nav"><a class="logo" href="/"><img src="/logo.svg?v=2" alt="" width="34" height="34">Phanda<span>Hands</span></a>' +
       '<button class="menu" aria-label="Menu" type="button">Menu</button><nav>' +
       '<a href="/workers.html">Find a worker</a><a href="/join.html">Become a worker</a>' +
       '<a href="/plus.html">Plus</a><a href="/business.html">For business</a>' +
@@ -119,7 +119,7 @@
   function footer() {
     var f = $("#ftr"); if (!f) return;
     var areas = (C.areaPages || []).map(function (a) { return '<a href="/' + a.slug + '.html">' + esc(a.label) + "</a>"; }).join("");
-    f.innerHTML = '<div class="wrap fgrid"><div><div class="logo"><img src="/logo.svg" alt="" width="34" height="34">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
+    f.innerHTML = '<div class="wrap fgrid"><div><div class="logo"><img src="/logo.svg?v=2" alt="" width="34" height="34">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
       '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent. Customers pay PhandaHands and we pay the worker.</p>' +
       '<p>' + (WA_ON ? '<a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br>' : "") + '<a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
       '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a></div>' +

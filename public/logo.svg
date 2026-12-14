@@ -1,12 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 <rect width="64" height="64" rx="14" fill="#FFC93C"/>
-<path d="M32 8 L56 28 L50 28 L50 56 L14 56 L14 28 L8 28 Z" fill="#1F5C3A" stroke="#1F5C3A" stroke-width="3" stroke-linejoin="round"/>
-<g fill="#FFC93C">
-<rect x="22.5" y="31" width="4" height="12" rx="2"/>
-<rect x="27.5" y="28.5" width="4" height="14" rx="2"/>
-<rect x="32.5" y="29" width="4" height="14" rx="2"/>
-<rect x="37.5" y="31.5" width="4" height="11" rx="2"/>
-<path d="M22.5 40 H41.5 V45 C41.5 50 37.5 52 32 52 C26.5 52 22.5 49.5 22.5 45 Z"/>
-<path d="M19 36.5 L24.5 45" stroke="#FFC93C" stroke-width="4.2" stroke-linecap="round"/>
+<g stroke-linejoin="round" stroke-linecap="round">
+<!-- cuffs -->
+<rect x="3" y="21" width="9" height="21" rx="2" fill="#1F5C3A"/>
+<rect x="52" y="21" width="9" height="21" rx="2" fill="#1F5C3A"/>
+<!-- left hand (underneath) -->
+<path d="M13 24 L23 22 L41 33 C43.5 34.5 43 38 40 38.5 L36 39 L35.5 42.5 C35 45 32 45.5 30.5 44 L13 40 Z" fill="#1F5C3A" stroke="#1F5C3A" stroke-width="2"/>
+<!-- right hand (on top), yellow outline separates it -->
+<path d="M51 24 L40 21.5 C37 21 34 21.5 31.5 23 L22 29.5 C20 31 21 34.5 24 34 L32 30.5 L35.5 32.5 L31.5 37.5 C30 40 32 43.5 35 42.5 L37.5 41.5 C38.5 44.5 41.5 45 43.5 43.5 L51 39 Z" fill="#1F5C3A" stroke="#FFC93C" stroke-width="2.2"/>
+<!-- fingers of right hand wrapping -->
+<g fill="none" stroke="#FFC93C" stroke-width="1.8">
+<path d="M40.5 34.5 L35.8 40.2"/>
+<path d="M44.5 37 L40.5 41.8"/>
+</g>
 </g>
 </svg>
