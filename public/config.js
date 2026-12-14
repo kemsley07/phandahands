@@ -19,6 +19,7 @@ window.PH_CONFIG = {
   featured: { monthly: 49 },                         // [EDIT] Featured worker listing
   referral: { customerDiscount: 30, workerCredit: 50 }, // [EDIT] referral rewards
   loyaltyEvery: 5,                                   // [EDIT] every Nth booking fee is free
+  transport: { perDay: 50 },                        // [EDIT] optional transport sponsorship, per working day, paid in full to the worker
   minHours: 4,                                       // [EDIT] minimum booking length
   hoursPerDay: 8,                                    // [EDIT]
 

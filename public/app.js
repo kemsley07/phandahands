@@ -68,7 +68,7 @@
     var f = $("#ftr"); if (!f) return;
     var areas = (C.areaPages || []).map(function (a) { return '<a href="/' + a.slug + '.html">' + esc(a.label) + "</a>"; }).join("");
     f.innerHTML = '<div class="wrap fgrid"><div><div class="logo">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
-      '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent and are paid directly by the customer.</p>' +
+      '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent. Customers pay PhandaHands and we pay the worker.</p>' +
       '<p><a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br><a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
       '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a></div>' +
       '<div><h4>Legal</h4><a href="/terms.html">Terms of use</a><a href="/worker-terms.html">Worker terms</a><a href="/privacy.html">Privacy (POPIA)</a><a href="/cancellation.html">Cancellation policy</a></div>' +
@@ -181,10 +181,16 @@
       var fee = C.fees[d.fee];
       if (rec !== "none" && d.id !== "week") fee = C.fees.recurring;
       var feeTxt = invite ? R(0) + ' <span class="small">(first booking free, invited by your worker)</span>' : R(fee) + (rec !== "none" && d.id !== "week" ? ' <span class="small">per visit</span>' : "");
-      $("#est").innerHTML = '<div class="eline"><span>Worker’s rate (paid directly to your worker after the job)</span><b>' + line1 + "</b></div>" +
-        '<div class="eline"><span>PhandaHands booking fee (secures your booking, guarantee and support)</span><b>' + feeTxt + "</b></div>" +
-        '<p class="small">Plus members pay no booking fee on up to ' + C.plus.includedBookings + " bookings a month. Every " + C.loyaltyEvery + "th booking fee is free.</p>";
-      return { line1: line1.replace(/<[^>]+>/g, ""), fee: invite ? 0 : fee };
+      var days = Math.max(1, Math.round(hours / (C.hoursPerDay || 8)));
+      var tr = $("#b-transport") && $("#b-transport").checked ? (C.transport ? C.transport.perDay : 0) * days : 0;
+      var lo = worker ? worker.rate * hours : (svc(s) ? svc(s).rate[0] * hours : 0), hi = worker ? lo : (svc(s) ? svc(s).rate[1] * hours : 0);
+      var f0 = invite ? 0 : fee, total = lo ? (lo === hi ? R(lo + f0 + tr) : R(lo + f0 + tr) + " &ndash; " + R(hi + f0 + tr)) : "";
+      $("#est").innerHTML = '<div class="eline"><span>Worker’s rate (you pay PhandaHands, we pay your worker)</span><b>' + line1 + "</b></div>" +
+        '<div class="eline"><span>PhandaHands booking fee</span><b>' + feeTxt + "</b></div>" +
+        (tr ? '<div class="eline"><span>Transport sponsorship (paid in full to your worker)</span><b>' + R(tr) + (days > 1 ? ' <span class="small">(' + days + " days)</span>" : "") + "</b></div>" : "") +
+        (total ? '<div class="eline"><span><b>Total you pay PhandaHands</b>' + (rec !== "none" && d.id !== "week" ? " (per visit)" : "") + "</span><b>" + total + "</b></div>" : "") +
+        '<p class="small">One payment, no cash needed. Weekly and longer bookings are held in escrow and released to your worker as the work is done. Plus members pay no booking fee on up to ' + C.plus.includedBookings + " bookings a month. Every " + C.loyaltyEvery + "th booking fee is free.</p>";
+      return { line1: line1.replace(/<[^>]+>/g, ""), fee: f0, transport: tr, total: total.replace(/&ndash;/g, "-") };
     }
     form.addEventListener("input", estimate); form.addEventListener("change", estimate);
     if (wid) {
@@ -217,6 +223,8 @@
         "Referral code: " + ($("#b-ref").value.trim() || "-"),
         invite ? "Invited by worker: " + invite + " (first booking fee free)" : "",
         "Estimate - worker's rate: " + est.line1, "Estimate - booking fee: " + R(est.fee),
+        "Transport sponsorship: " + (est.transport ? R(est.transport) : "No"),
+        est.total ? "Estimate - total: " + est.total : "",
         worker ? "Rebook link: " + C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id) : ""];
       sendAndThank("booking", lines.filter(Boolean).join(NL), { worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) });
     });
@@ -236,8 +244,8 @@
     } else {
       html = "<h1>Request sent" + (d.name ? ", " + esc(d.name) : "") + "!</h1><p>Here is what happens next:</p>" +
         "<ol><li>We confirm your worker’s availability on WhatsApp (usually within " + C.confirmHours + " hours).</li>" +
-        "<li>You pay the booking fee by EFT or SnapScan to lock in your booking.</li>" +
-        "<li>We introduce you and your worker on WhatsApp.</li><li>After the job, pay your worker directly and leave a review.</li></ol>" +
+        "<li>You make one payment to PhandaHands by EFT or SnapScan to lock in your booking. No cash needed.</li>" +
+        "<li>We introduce you to your worker.</li><li>We pay your worker. You leave a review.</li></ol>" +
         '<div id="pay-details" class="card"></div>' + resend +
         (d.worker ? '<p><a class="btn big" href="/book.html?worker=' + encodeURIComponent(d.worker) + '">Book ' + esc(d.workerName) + " again</a></p>" : "") +
         (d.ref ? '<div class="card hl"><b>Your referral code: ' + esc(d.ref) + "</b><p class='small'>Share it. When a friend books with it, you both get " + R(C.referral.customerDiscount) + ' off your next booking fee.</p><a class="btn small" href="https://wa.me/?text=' +
