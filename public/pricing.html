@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pricing and fees | PhandaHands</title>
-<meta name="description" content="PhandaHands booking fees, suggested worker rates, Plus membership, loyalty and referral rewards. No hidden costs.">
+<title>Pricing | PhandaHands</title>
+<meta name="description" content="PhandaHands flat prices for cleaning, gardening, painting and handyman work in KZN. Service fee on once-off bookings only. No hidden costs.">
 <link rel="canonical" href="https://phandahands.co.za/pricing.html">
 <meta name="theme-color" content="#1F5C3A">
 <link rel="stylesheet" href="/style.css">
@@ -12,35 +12,33 @@
 <body data-page="pricing">
 <header id="hdr"></header>
 <main class="wrap">
-<h1>Pricing &amp; fees</h1>
-<p class="muted">You make <b>one payment to PhandaHands</b> for the whole job: your <b>worker&#39;s rate</b>, a small <b>booking fee</b>, and optional <b>transport sponsorship</b>. We pay your worker, so you never need cash. For weekly and longer bookings, we hold your payment in escrow and release it to the worker as the work is done.</p>
-<h2>Booking fees</h2>
-<table class="tbl">
-<tr><td>Half day (4 hrs)</td><td><b data-c="fees.halfDay" data-fmt="r">R39</b></td></tr>
-<tr><td>Full day (8 hrs)</td><td><b data-c="fees.fullDay" data-fmt="r">R49</b></td></tr>
-<tr><td>5-day week</td><td><b data-c="fees.week" data-fmt="r">R149</b></td></tr>
-<tr><td>Recurring (weekly or every 2 weeks)</td><td><b data-c="fees.recurring" data-fmt="r">R29</b> per visit</td></tr>
-<tr><td>Business bookings</td><td><b><span data-c="fees.businessPct">10</span>%</b> of job value, min <span data-c="fees.businessMin" data-fmt="r">R99</span></td></tr>
-</table>
-<p class="small">Minimum booking: <span data-c="minHours">4</span> hours.</p>
+<h1>Pricing</h1>
+<p class="muted">One flat price set by PhandaHands, shown before you book. No haggling, no hidden extras. You make <b>one payment to PhandaHands</b> and we pay your worker, so you never need cash. For weekly and longer bookings, we hold your payment in escrow and release it to the worker as the work is done.</p>
+<h2>Flat prices</h2>
+<table class="tbl" id="price-table"></table>
+<p class="small">Minimum booking: <span data-c="pricing.minHours">3</span> hours. Weekends cost a little more: <b>+<span data-c="pricing.weekend.Sat" data-fmt="r">R20</span></b> on Saturdays and <b>+<span data-c="pricing.weekend.Sun" data-fmt="r">R25</span></b> on Sundays per visit.</p>
+<h2>Home cleaning by home size</h2>
+<p>Tell us your home size and any extra tasks (inside the fridge or oven, ironing, laundry, windows and so on) and we suggest how many hours you need. You can always add or remove hours.</p>
+<table class="tbl" id="size-table"></table>
+<h2>Service fee</h2>
+<p>A <b data-c="pricing.serviceFee" data-fmt="r">R35</b> service fee applies to <b>once-off bookings only</b>. It helps us vet workers, run the platform and support you. Weekly and every-2-weeks bookings pay no service fee.</p>
+<h2>Book more, save more</h2>
+<ul id="weekly-discounts"></ul>
 <h2>Transport sponsorship (optional)</h2>
 <p>Add <b data-c="transport.perDay" data-fmt="r">R50</b> per working day to help your worker get to you. It is added to your payment and goes to your worker in full. PhandaHands keeps none of it.</p>
-<h2>Suggested worker rates</h2>
-<p class="small">Each worker sets their own rate. These are typical ranges per hour.</p>
-<table class="tbl" id="rate-table"></table>
 <h2>Ways to save</h2>
 <div class="grid two">
-<div class="card hl"><h3>Every <span data-c="loyaltyEvery">5</span>th booking fee free</h3><p>We count every booking you make through PhandaHands. Your 5th, 10th, 15th and so on booking fee is on us. Applied automatically.</p></div>
-<div class="card"><h3>PhandaHands Plus</h3><p><span data-c="plus.monthly" data-fmt="r">R99</span>/month: no booking fees on up to <span data-c="plus.includedBookings">4</span> bookings and priority matching. <a href="/plus.html">See Plus</a></p></div>
-<div class="card"><h3>Refer a friend</h3><p>You get a personal referral code after your first booking. When a friend books with it, you both get <span data-c="referral.customerDiscount" data-fmt="r">R30</span> off your next booking fee.</p></div>
-<div class="card"><h3>Invited by your worker?</h3><p>If your worker invited you to book through PhandaHands, your first booking fee is free.</p></div>
+<div class="card hl"><h3>Every <span data-c="loyaltyEvery">5</span>th service fee free</h3><p>We count every once-off booking you make through PhandaHands. Your 5th, 10th, 15th and so on service fee is on us. Applied automatically.</p></div>
+<div class="card"><h3>PhandaHands Plus</h3><p><span data-c="plus.monthly" data-fmt="r">R99</span>/month: no service fee on up to <span data-c="plus.includedBookings">4</span> once-off bookings and priority matching. <a href="/plus.html">See Plus</a></p></div>
+<div class="card"><h3>Refer a friend</h3><p>You get a personal referral code after your first booking. When a friend books with it, you both get <span data-c="referral.customerDiscount" data-fmt="r">R30</span> off your next booking.</p></div>
+<div class="card"><h3>Invited by your worker?</h3><p>If your worker invited you to book through PhandaHands, your first service fee is free.</p></div>
 </div>
 <h2>For workers</h2>
-<div class="card"><h3>Featured listing (optional)</h3><p><span data-c="featured.monthly" data-fmt="r">R49</span>/month to appear at the top of your area, marked &quot;Featured&quot;. Earn <span data-c="referral.workerCredit" data-fmt="r">R50</span> credit toward it for every new client you bring on. Joining PhandaHands is free and we pay you 100% of your rate.</p></div>
+<div class="card"><h3>Fixed, fair pay</h3><p>Workers never negotiate prices. We pay each worker their share of the booking price after every job, plus any transport sponsorship in full. Joining is free. A Featured listing (<span data-c="featured.monthly" data-fmt="r">R49</span>/month, optional) puts you at the top of your area; earn <span data-c="referral.workerCredit" data-fmt="r">R50</span> credit toward it for every new client you bring on.</p></div>
 <h2>Hiring a worker privately</h2>
 <p>If we introduced you to a worker and you want to hire them privately (outside PhandaHands) within 12 months, there is a once-off direct hire release fee of <b data-c="fees.directHireRelease" data-fmt="r">R350</b>. See our <a href="/terms.html">Terms of Use</a>.</p>
 <h2>How to pay</h2>
-<div id="pay-details" class="card"></div>
+<div class="card"><p>Pay securely online with <b>Ozow instant EFT</b> straight from your banking app. No card or cash needed. You get a payment link with your booking reference once your worker is confirmed, or you can <a href="/pay.html">pay here</a>.</p></div>
 </main>
 <footer id="ftr"></footer>
 <script src="/config.js"></script>

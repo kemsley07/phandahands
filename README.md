@@ -22,9 +22,8 @@ Everything lives in **public/config.js**. Lines marked "[EDIT]" are the ones to 
 
 - **WhatsApp number**: set "whatsapp" to the number in international format with no + or spaces (e.g. 27821234567), and "whatsappDisplay" to how it should look on the site (e.g. +27 82 123 4567).
 - **Email**: "email".
-- **Booking fees**: the "fees" block (half day, full day, week, recurring, business %, business minimum, direct hire release fee).
+- **Prices** (flat, like SweepSouth): each service's "price" [base, per hour] in "services"; the "pricing" block (service fee on once-off bookings, weekend extras, weekly multi-day discounts, worker pay share, min/max hours); "homeSizes" and "extras" set the suggested cleaning hours. "fees.directHireRelease" is the direct hire release fee.
 - **Plus, Featured, referral and loyalty**: "plus", "featured", "referral", "loyaltyEvery".
-- **Suggested worker rates**: the "rate" range on each item in "services".
 - **Areas**: add or remove suburbs in "regions". They appear in every area dropdown and filter.
 - **Web3Forms key**: "web3formsKey". The worker registration, booking and business quote forms email phandahands@gmail.com through it.
 
@@ -42,7 +41,7 @@ Workers are stored in **public/workers.json** (a list). Only workers with "appro
    - "photo": image URL or path, e.g. "/img/lindiwe.jpg" (upload the photo to public/img/). Leave "" to show an initial.
    - "services": ids from config.js: cleaning, office, gardening, labour, moving, painting, handyman, promoter (business only)
    - "areas": suburb names exactly as in config.js
-   - "rate", "experienceYears", "languages", "days" (Mon, Tue, Wed, Thu, Fri, Sat, Sun), "bio"
+   - "experienceYears", "languages", "days" (Mon, Tue, Wed, Thu, Fri, Sat, Sun), "bio"
    - "verifiedId", "verifiedRefs": true once checked
    - "rating", "jobs": update from PhandaHands bookings only
    - "featured": true if they pay for a Featured listing

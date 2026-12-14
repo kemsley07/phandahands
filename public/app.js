@@ -16,6 +16,17 @@
   function svc(id) { return (C.services || []).filter(function (x) { return x.id === id; })[0]; }
   function svcLabel(id) { var s = svc(id); return s ? s.label : id; }
   function dur(id) { return (C.durations || []).filter(function (x) { return x.id === id; })[0]; }
+  var P = C.pricing || {};
+  /* Flat PhandaHands price for one visit (like SweepSouth): base + perHour x hours, plus weekend extra. */
+  function visitPrice(id, hours, day) {
+    var s = svc(id); if (!s) return 0;
+    return Math.round(s.price[0] + s.price[1] * hours) + ((P.weekend || {})[day] || 0);
+  }
+  function weeklyPct(n) {
+    var pct = 0; (P.weeklyDiscounts || []).forEach(function (d) { if (n >= d.minDays) pct = Math.max(pct, d.pct); }); return pct;
+  }
+  function hrs(h) { return (Math.round(h * 10) / 10) + (h === 1 ? " hr" : " hrs"); }
+  function dayOf(iso) { if (!iso) return ""; var d = new Date(iso + "T12:00:00"); return DAYS[(d.getDay() + 6) % 7]; }
   function ddmmyyyy(v) { if (!v) return ""; var p = v.split("-"); return p[2] + "/" + p[1] + "/" + p[0]; }
   function phone(v) { v = (v || "").replace(/[^0-9+]/g, ""); if (v.charAt(0) === "0") v = "+27" + v.slice(1); return v; }
   function allSuburbs() { var a = []; (C.regions || []).forEach(function (r) { r.suburbs.forEach(function (s) { a.push(s); }); }); return a; }
@@ -127,14 +138,25 @@
       else { a.href = "mailto:" + C.email; if (/whatsapp/i.test(a.textContent)) a.textContent = "Email us"; }
     });
     if (!WA_ON) $$('[data-c="whatsappDisplay"]').forEach(function (el) { var c = el.closest(".card"); if (c) c.hidden = true; });
-    var rates = $("#rate-table");
-    if (rates) rates.innerHTML = (C.services || []).map(function (s) {
-      return "<tr><td>" + esc(s.label) + "</td><td>" + R(s.rate[0]) + " &ndash; " + R(s.rate[1]) + " /hr</td></tr>";
+    $$("[data-price]").forEach(function (el) {
+      var a = el.getAttribute("data-price").split(":"); el.textContent = R(visitPrice(a[0], parseFloat(a[1])));
+    });
+    var pt = $("#price-table");
+    if (pt) pt.innerHTML = "<tr><th>Service</th><th>4 hours</th><th>8 hours</th><th>Each extra hour</th></tr>" + (C.services || []).map(function (s) {
+      return "<tr><td>" + esc(s.label) + (s.businessOnly ? ' <span class="small">(business)</span>' : "") + "</td><td>" + R(visitPrice(s.id, 4)) + "</td><td>" + R(visitPrice(s.id, 8)) + "</td><td>" + R(s.price[1]) + "</td></tr>";
+    }).join("");
+    var st = $("#size-table");
+    if (st) st.innerHTML = "<tr><th>Home size</th><th>Suggested time</th><th>Price</th></tr>" + (C.homeSizes || []).map(function (h) {
+      return "<tr><td>" + esc(h.label) + "</td><td>" + hrs(h.hours) + "</td><td>" + R(visitPrice("cleaning", h.hours)) + "</td></tr>";
+    }).join("");
+    var wd = $("#weekly-discounts");
+    if (wd) wd.innerHTML = "<li><b>1-2 days a week:</b> no service fee</li>" + (P.weeklyDiscounts || []).map(function (d, i, a) {
+      var nx = a[i + 1]; return "<li><b>" + d.minDays + (nx ? "-" + (nx.minDays - 1) : "+") + " days a week:</b> " + d.pct + "% off, and no service fee</li>";
     }).join("");
     var ps = $("#plus-save");
     if (ps) {
-      var n = C.plus.includedBookings, payg = n * C.fees.fullDay, save = payg - C.plus.monthly;
-      ps.innerHTML = n + " full-day bookings a month: " + R(payg) + " in booking fees pay-as-you-go, or " + R(C.plus.monthly) +
+      var n = C.plus.includedBookings, payg = n * P.serviceFee, save = payg - C.plus.monthly;
+      ps.innerHTML = n + " once-off bookings a month: " + R(payg) + " in service fees pay-as-you-go, or " + R(C.plus.monthly) +
         " with Plus. <b>You save " + R(save) + " a month.</b>";
     }
   }
@@ -155,7 +177,7 @@
   function card(w) {
     return '<article class="card worker">' +
       '<div class="wtop">' + avatar(w) + "<div><h3>" + esc(w.firstName) + "</h3><div class='small'>" + stars(w) + "</div>" +
-      '<div class="rate">' + R(w.rate) + "/hr</div></div></div>" + badges(w) +
+      "</div></div>" + badges(w) +
       '<p class="small"><b>Services:</b> ' + esc(w.services.map(svcLabel).join(", ")) + "<br><b>Areas:</b> " + esc(w.areas.join(", ")) +
       "<br><b>Experience:</b> " + esc(w.experienceYears) + " yrs &middot; <b>Languages:</b> " + esc(w.languages.join(", ")) + "</p>" +
       "<p>" + esc(w.bio) + "</p>" +
@@ -169,17 +191,16 @@
   }
   function initWorkers() {
     var f = $("#filters"), out = $("#results");
-    $("#f-service").innerHTML = opts((C.services || []).map(function (s) { return { v: s.id, l: s.label }; }), qs("service"), "Any service");
+    $("#f-service").innerHTML = opts((C.services || []).filter(function (s) { return !s.businessOnly; }).map(function (s) { return { v: s.id, l: s.label }; }), qs("service"), "Any service");
     $("#f-area").innerHTML = opts(allSuburbs(), qs("area"), "Any area");
     $("#f-day").innerHTML = opts(DAYS, "", "Any day");
     function run() {
       loadWorkers().then(function (all) {
         var s = $("#f-service").value, a = $("#f-area").value, d = $("#f-day").value;
-        var mn = parseFloat($("#f-min").value) || 0, mx = parseFloat($("#f-max").value) || 99999;
         var list = sortWorkers(all.filter(function (w) {
           return (!s || w.services.indexOf(s) > -1) &&
             (!a || w.areas.indexOf(a) > -1 || w.areas.indexOf(regionOf(a)) > -1) &&
-            (!d || (w.days || []).indexOf(d) > -1) && w.rate >= mn && w.rate <= mx;
+            (!d || (w.days || []).indexOf(d) > -1);
         }));
         $("#count").textContent = list.length + (list.length === 1 ? " worker" : " workers") + " available";
         out.innerHTML = list.length ? list.map(card).join("") :
@@ -197,7 +218,7 @@
       var rev = (w.reviews || []).map(function (r) {
         return '<div class="review"><div class="stars">' + new Array((r.stars || 5) + 1).join("&#9733;") + "</div><p>" + esc(r.text) + '</p><div class="small">' + esc(r.name) + ", " + esc(r.date) + "</div></div>";
       }).join("") || "<p class='small'>No reviews yet. Reviews come only from PhandaHands bookings.</p>";
-      box.innerHTML = '<div class="card"><div class="wtop">' + avatar(w, true) + "<div><h1>" + esc(w.firstName) + "</h1><div>" + stars(w) + '</div><div class="rate">' + R(w.rate) + "/hr</div></div></div>" + badges(w) +
+      box.innerHTML = '<div class="card"><div class="wtop">' + avatar(w, true) + "<div><h1>" + esc(w.firstName) + "</h1><div>" + stars(w) + "</div></div></div>" + badges(w) +
         "<p>" + esc(w.bio) + '</p><table class="tbl"><tr><td>Services</td><td>' + esc(w.services.map(svcLabel).join(", ")) + "</td></tr><tr><td>Areas</td><td>" + esc(w.areas.join(", ")) +
         "</td></tr><tr><td>Experience</td><td>" + esc(w.experienceYears) + " years</td></tr><tr><td>Languages</td><td>" + esc(w.languages.join(", ")) +
         "</td></tr><tr><td>Available</td><td>" + esc((w.days || []).join(", ")) + '</td></tr></table><a class="btn big" href="/book.html?worker=' + encodeURIComponent(w.id) + '">Request ' + esc(w.firstName) + "</a></div>" +
@@ -207,40 +228,75 @@
 
   /* ---------- booking ---------- */
   function initBook() {
-    var form = $("#book"), wid = qs("worker") || qs("invite"), invite = qs("invite"), worker = null;
-    $("#b-duration").innerHTML = opts((C.durations || []).map(function (d) { return { v: d.id, l: d.label }; }), "half");
+    var form = $("#book"), wid = qs("worker") || qs("invite"), invite = qs("invite"), worker = null, manual = false;
+    var minH = P.minHours || 3, maxH = P.maxHours || 10;
     $("#b-suburb").innerHTML = opts(allSuburbs(), "", "Choose suburb");
+    $("#b-size").innerHTML = opts((C.homeSizes || []).map(function (h) { return { v: h.id, l: h.label }; }), "small");
+    $("#b-extras").innerHTML = checks("extras", (C.extras || []).map(function (x) { return { v: x.id, l: x.label }; }));
+    $("#b-days").innerHTML = checks("bdays", DAYS);
     function setServices(list) { $("#b-service").innerHTML = opts(list.map(function (s) { return { v: s.id, l: s.label }; }), qs("service") || "", "Choose service"); }
     setServices((C.services || []).filter(function (s) { return !s.businessOnly; }));
     if (qs("ref")) $("#b-ref").value = qs("ref");
+    function suggested() {
+      var s = svc($("#b-service").value); if (!s) return 4;
+      if (!s.home) return s.hours || 4;
+      var h = ((C.homeSizes || []).filter(function (x) { return x.id === $("#b-size").value; })[0] || { hours: 4 }).hours;
+      checked(form, "extras").forEach(function (id) { var x = (C.extras || []).filter(function (e) { return e.id === id; })[0]; if (x) h += x.hours; });
+      return h;
+    }
+    function hours() { return parseFloat($("#b-hours").value) || suggested(); }
+    function setHours(h) { h = Math.max(minH, Math.min(maxH, Math.round(h * 2) / 2)); $("#b-hours").value = h; $("#b-hours-show").textContent = h; }
+    $("#b-less").addEventListener("click", function () { manual = true; setHours(hours() - 0.5); estimate(); });
+    $("#b-more").addEventListener("click", function () { manual = true; setHours(hours() + 0.5); estimate(); });
+    ["#b-service", "#b-size"].forEach(function (id) { $(id).addEventListener("change", function () { manual = false; }); });
+    $("#b-extras").addEventListener("change", function () { manual = false; });
     function estimate() {
-      var d = dur($("#b-duration").value) || C.durations[0], s = $("#b-service").value, rec = $("#b-recurring").value;
-      var hours = d.hours, line1;
-      if (worker) line1 = R(worker.rate * hours) + " <span class='small'>(" + R(worker.rate) + "/hr x " + hours + " hrs)</span>";
-      else if (svc(s)) line1 = R(svc(s).rate[0] * hours) + " &ndash; " + R(svc(s).rate[1] * hours) + ' <span class="small">(' + hours + " hrs, depends on worker)</span>";
-      else line1 = '<span class="small">Choose a service</span>';
-      var fee = C.fees[d.fee];
-      if (rec !== "none" && d.id !== "week") fee = C.fees.recurring;
-      var feeTxt = invite ? R(0) + ' <span class="small">(first booking free, invited by your worker)</span>' : R(fee) + (rec !== "none" && d.id !== "week" ? ' <span class="small">per visit</span>' : "");
-      var days = Math.max(1, Math.round(hours / (C.hoursPerDay || 8)));
-      var tr = $("#b-transport") && $("#b-transport").checked ? (C.transport ? C.transport.perDay : 0) * days : 0;
-      var lo = worker ? worker.rate * hours : (svc(s) ? svc(s).rate[0] * hours : 0), hi = worker ? lo : (svc(s) ? svc(s).rate[1] * hours : 0);
-      var f0 = invite ? 0 : fee, total = lo ? (lo === hi ? R(lo + f0 + tr) : R(lo + f0 + tr) + " &ndash; " + R(hi + f0 + tr)) : "";
-      $("#est").innerHTML = '<div class="eline"><span>Worker’s rate (you pay PhandaHands, we pay your worker)</span><b>' + line1 + "</b></div>" +
-        '<div class="eline"><span>PhandaHands booking fee</span><b>' + feeTxt + "</b></div>" +
-        (tr ? '<div class="eline"><span>Transport sponsorship (paid in full to your worker)</span><b>' + R(tr) + (days > 1 ? ' <span class="small">(' + days + " days)</span>" : "") + "</b></div>" : "") +
-        (total ? '<div class="eline"><span><b>Total you pay PhandaHands</b>' + (rec !== "none" && d.id !== "week" ? " (per visit)" : "") + "</span><b>" + total + "</b></div>" : "") +
-        '<p class="small">One payment, no cash needed. Weekly and longer bookings are held in escrow and released to your worker as the work is done. Plus members pay no booking fee on up to ' + C.plus.includedBookings + " bookings a month. Every " + C.loyaltyEvery + "th booking fee is free.</p>";
-      return { line1: line1.replace(/<[^>]+>/g, ""), fee: f0, transport: tr, total: total.replace(/&ndash;/g, "-"), fixed: lo && lo === hi ? lo + f0 + tr : 0 };
+      var s = svc($("#b-service").value), rec = $("#b-recurring").value, once = rec === "none";
+      $("#b-home").hidden = !(s && s.home);
+      $("#b-days-f").hidden = once;
+      $("#b-date-l").textContent = once ? "Date" : "Start date";
+      if (!manual) setHours(suggested());
+      var h = hours();
+      $$('#b-days input[name="bdays"]').forEach(function (i) { i.parentNode.lastChild.textContent = " " + i.value + (s ? " (" + R(visitPrice(s.id, h, i.value)) + ")" : ""); });
+      if (!s) { $("#est").innerHTML = '<span class="small">Choose a service to see your price.</span>'; return { fixed: 0 }; }
+      var tpd = $("#b-transport") && $("#b-transport").checked ? (C.transport ? C.transport.perDay : 0) : 0;
+      var lines = [], total, out = { hours: h };
+      if (once) {
+        var day = dayOf($("#b-date").value), price = visitPrice(s.id, h, day), fee = invite ? 0 : P.serviceFee;
+        var wk = (P.weekend || {})[day];
+        lines.push(["Booking price", hrs(h) + (wk ? ", " + day + " +" + R(wk) : ""), R(price)]);
+        lines.push(["Service fee", invite ? "first booking free, invited by your worker" : "once-off bookings only", R(fee)]);
+        if (tpd) lines.push(["Transport sponsorship", "paid in full to your worker", R(tpd)]);
+        total = price + fee + tpd;
+        lines.push(["<b>Total due</b>", "", "<b>" + R(total) + "</b>"]);
+        out.breakdown = "Booking price " + R(price) + " (" + hrs(h) + (wk ? ", weekend +" + R(wk) : "") + "), service fee " + R(fee) + (tpd ? ", transport " + R(tpd) : "");
+      } else {
+        var days = checked(form, "bdays"), sub = days.reduce(function (a, d) { return a + visitPrice(s.id, h, d); }, 0);
+        var pct = weeklyPct(days.length), disc = Math.round(sub * pct / 100), tr = tpd * days.length;
+        var per = rec === "weekly" ? "week" : "2 weeks";
+        if (!days.length) { $("#est").innerHTML = '<span class="small">Choose the days you want your worker.</span>'; return { fixed: 0 }; }
+        lines.push(["Booking price", days.length + (days.length === 1 ? " day" : " days") + " x " + hrs(h) + " (" + days.join(", ") + ")", R(sub)]);
+        if (disc) lines.push(["Multi-day discount", pct + "% off", "-" + R(disc)]);
+        lines.push(["Service fee", "none on regular bookings", R(0)]);
+        if (tr) lines.push(["Transport sponsorship", "paid in full to your worker", R(tr)]);
+        total = sub - disc + tr;
+        lines.push(["<b>Total per " + per + "</b>", "", "<b>" + R(total) + "</b>"]);
+        out.breakdown = "Booking price " + R(sub) + " (" + days.length + " days x " + hrs(h) + ")" + (disc ? ", " + pct + "% multi-day discount -" + R(disc) : "") + ", no service fee" + (tr ? ", transport " + R(tr) : "") + ", total per " + per;
+      }
+      $("#est").innerHTML = '<div class="card">' + lines.map(function (l) {
+        return '<div class="eline"><span>' + l[0] + (l[1] ? ' <span class="small">(' + esc(l[1]) + ")</span>" : "") + "</span><b>" + l[2] + "</b></div>";
+      }).join("") + '<p class="small">One flat price set by PhandaHands. You pay PhandaHands and we pay your worker, so no cash is needed. Weekly bookings are held in escrow and released to your worker as the work is done. Plus members pay no service fee on up to ' + C.plus.includedBookings + " once-off bookings a month. Every " + C.loyaltyEvery + "th service fee is free.</p></div>";
+      out.fixed = total; out.days = once ? [] : checked(form, "bdays");
+      return out;
     }
     form.addEventListener("input", estimate); form.addEventListener("change", estimate);
     if (wid) {
       loadWorkers().then(function (all) {
         worker = all.filter(function (x) { return x.id === wid; })[0];
         if (worker) {
-          $("#b-worker").innerHTML = '<div class="card wsel">' + avatar(worker) + "<div><b>" + esc(worker.firstName) + "</b> &middot; " + R(worker.rate) + "/hr<br>" + stars(worker) +
-            (invite ? '<br><span class="badge ok">Invited by ' + esc(worker.firstName) + ": first booking fee free</span>" : "") + "</div></div>";
-          setServices((C.services || []).filter(function (s) { return worker.services.indexOf(s.id) > -1; }));
+          $("#b-worker").innerHTML = '<div class="card wsel">' + avatar(worker) + "<div><b>" + esc(worker.firstName) + "</b><br>" + stars(worker) +
+            (invite ? '<br><span class="badge ok">Invited by ' + esc(worker.firstName) + ": first service fee free</span>" : "") + "</div></div>";
+          setServices((C.services || []).filter(function (s) { return worker.services.indexOf(s.id) > -1 && !s.businessOnly; }));
           if (worker.services.length === 1) $("#b-service").value = worker.services[0];
         }
         estimate();
@@ -249,31 +305,35 @@
     estimate();
     form.addEventListener("submit", function (e) {
       e.preventDefault();
-      var est = estimate(), d = dur($("#b-duration").value), rec = $("#b-recurring");
-      var name = $("#b-name").value.trim(), ph = phone($("#b-phone").value);
+      var est = estimate(), rec = $("#b-recurring"), sv = svc($("#b-service").value);
+      if (!est.fixed) { alertBox("#b-err", rec.value === "none" ? "Please choose a service." : "Please choose at least one day."); return; }
+      var name = $("#b-name").value.trim(), ph = phone($("#b-phone").value), once = rec.value === "none";
       var bref = bookingRef();
       var fields = [
         ["Booking reference", bref],
         ["Worker", worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"],
         ["Service", svcLabel($("#b-service").value)],
-        ["Duration", d.label],
-        ["Date", ddmmyyyy($("#b-date").value)],
+        ["Home size", sv && sv.home ? $("#b-size").options[$("#b-size").selectedIndex].text : ""],
+        ["Pets", sv && sv.home ? $("#b-pets").value : ""],
+        ["Extra tasks", sv && sv.home ? checked(form, "extras").map(function (id) { return ((C.extras || []).filter(function (x) { return x.id === id; })[0] || {}).label || id; }).join(", ") : ""],
+        ["Hours per visit", est.hours],
+        ["How often", rec.options[rec.selectedIndex].text],
+        [once ? "Date" : "Start date", ddmmyyyy($("#b-date").value) + (once ? " (" + dayOf($("#b-date").value) + ")" : "")],
+        ["Days", once ? "" : est.days.join(", ")],
         ["Start time", $("#b-time").value],
-        ["Repeat", rec.options[rec.selectedIndex].text],
         ["Suburb", $("#b-suburb").value],
         ["Street address", $("#b-address").value.trim()],
-        ["Transport sponsorship", est.transport ? "Yes, " + R(est.transport) : "No"],
+        ["Transport sponsorship", $("#b-transport").checked ? "Yes" : "No"],
         ["Notes for worker", $("#b-notes").value.trim()],
         ["Name", name],
         ["Phone (WhatsApp)", ph],
         ["Email", $("#b-email").value.trim()],
         ["Referral code", $("#b-ref").value.trim()]];
-      if (invite) fields.push(["Invited by worker", invite + " (first booking fee free)"]);
-      fields.push(["Estimate - worker's rate", est.line1.replace(/&ndash;/g, "-")], ["Estimate - booking fee", R(est.fee)]);
-      if (est.total) fields.push(["Estimate - total", est.total]);
+      if (invite) fields.push(["Invited by worker", invite + " (first service fee free)"]);
+      fields.push(["Price breakdown", est.breakdown], [once ? "Total due" : "Total per " + (rec.value === "weekly" ? "week" : "2 weeks"), R(est.fixed)]);
       if (worker) fields.push(["Rebook link", C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id)]);
       var em = $("#b-email").value.trim(); if (em) fields.push(["replyto", em]);
-      var d0 = { type: "booking", bookRef: bref, amount: est.fixed, phone: ph, worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) };
+      var d0 = { type: "booking", bookRef: bref, amount: est.fixed, per: once ? "" : (rec.value === "weekly" ? "week" : "2 weeks"), phone: ph, worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) };
       sendEmail(form, "New Client Booking Request - PhandaHands", fields, "#b-err", function () { showThanks(form, d0); });
     });
   }
@@ -289,7 +349,7 @@
     if (d.type === "join") {
       html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us" + (inline ? "." : " on WhatsApp.") + "</p>" +
         "<ol><li>" + (WA_ON ? "<b>Send us your photo and a copy of your ID on WhatsApp</b> to " + esc(C.whatsappDisplay) + "." : "<b>We will contact you on WhatsApp</b> to collect your photo and a copy of your ID.") + "</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
-        '<p class="small">Tip: invite your existing clients. Their first booking fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
+        '<p class="small">Tip: invite your existing clients. Their first service fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
     } else if (d.type === "business") {
       html = "<h1>Quote request sent</h1><p>We will reply within " + C.confirmHours + " working hours with available workers and a quote.</p>" + resend;
     } else {
@@ -298,10 +358,10 @@
         "<li>You make one payment to PhandaHands online with Ozow instant EFT to lock in your booking. No cash needed.</li>" +
         "<li>We introduce you to your worker.</li><li>We pay your worker. You leave a review.</li></ol>" +
         (d.bookRef ? '<div class="card"><p><b>Your booking reference: ' + esc(d.bookRef) + "</b></p>" +
-          (d.amount ? "<p>Total: <b>" + R(d.amount) + '</b>. You can pay now to lock in your booking. If your worker is not available, we will refund you in full.</p><p><a class="btn" href="' + payUrl(d.bookRef, d.amount, d.name, d.phone) + '">Pay ' + R(d.amount) + " now with Ozow</a></p>"
+          (d.amount ? "<p>Total" + (d.per ? " for your first " + d.per : "") + ": <b>" + R(d.amount) + '</b>. You can pay now to lock in your booking. If your worker is not available, we will refund you in full.</p><p><a class="btn" href="' + payUrl(d.bookRef, d.amount, d.name, d.phone) + '">Pay ' + R(d.amount) + " now with Ozow</a></p>"
             : "<p>Once we confirm your worker we will send you the final amount and a link to pay securely with Ozow.</p>") + "</div>" : "") + resend +
         (d.worker ? '<p><a class="btn big" href="/book.html?worker=' + encodeURIComponent(d.worker) + '">Book ' + esc(d.workerName) + " again</a></p>" : "") +
-        (d.ref ? '<div class="card hl"><b>Your referral code: ' + esc(d.ref) + "</b><p class='small'>Share it. When a friend books with it, you both get " + R(C.referral.customerDiscount) + ' off your next booking fee.</p><a class="btn small" href="https://wa.me/?text=' +
+        (d.ref ? '<div class="card hl"><b>Your referral code: ' + esc(d.ref) + "</b><p class='small'>Share it. When a friend books with it, you both get " + R(C.referral.customerDiscount) + ' off your next booking.</p><a class="btn small" href="https://wa.me/?text=' +
           encodeURIComponent("I use PhandaHands to book trusted workers. Use my code " + d.ref + " for R" + C.referral.customerDiscount + " off: " + C.siteUrl + "/book.html?ref=" + d.ref) + '" target="_blank" rel="noopener">Share on WhatsApp</a></div>' : "");
     }
     return html;
@@ -316,8 +376,9 @@
     $("#j-days").innerHTML = checks("days", DAYS);
     $("#j-langs").innerHTML = checks("langs", C.languages || []);
     function hint() {
-      var sel = checked(form, "services");
-      $("#j-hint").innerHTML = sel.length ? "Suggested: " + sel.map(function (id) { var s = svc(id); return s.label + " " + R(s.rate[0]) + "&ndash;" + R(s.rate[1]) + "/hr"; }).join(" &middot; ") : "Choose your services to see suggested rates.";
+      var sel = checked(form, "services"), pct = (P.workerPayPct || 70) / 100;
+      $("#j-hint").innerHTML = sel.length ? "You earn about: " + sel.map(function (id) { var s = svc(id); return s.label + " " + R(visitPrice(id, 8) * pct) + " for an 8-hour day"; }).join(" &middot; ") + " (plus any transport sponsorship in full)."
+        : "Choose your services to see what you can earn.";
     }
     form.addEventListener("change", hint); hint();
     form.addEventListener("submit", function (e) {
@@ -328,7 +389,7 @@
       var fields = [
         ["Full name", v("#j-name")], ["SA ID number", v("#j-id")], ["WhatsApp number", phone(v("#j-phone"))],
         ["Lives in", v("#j-area")], ["Will travel to", checked(form, "travel").join(", ")], ["Services", sv.map(svcLabel).join(", ")],
-        ["Years of experience", v("#j-exp")], ["Hourly rate", "R" + v("#j-rate")], ["Days available", checked(form, "days").join(", ")],
+        ["Years of experience", v("#j-exp")], ["Days available", checked(form, "days").join(", ")],
         ["Languages", checked(form, "langs").join(", ")], ["Other language", v("#j-otherlang")], ["Short bio", v("#j-bio")],
         ["Reference 1 name", v("#j-r1n")], ["Reference 1 phone", phone(v("#j-r1p"))],
         ["Reference 2 name", v("#j-r2n")], ["Reference 2 phone", phone(v("#j-r2p"))],
@@ -344,10 +405,12 @@
     $("#z-service").innerHTML = opts((C.services || []).map(function (s) { return { v: s.id, l: s.label }; }), "", "Choose service");
     $("#z-duration").innerHTML = opts((C.durations || []).map(function (d) { return { v: d.id, l: d.label }; }).concat([{ v: "ongoing", l: "Ongoing / contract" }]), "full");
     function est() {
-      var s = svc($("#z-service").value), d = dur($("#z-duration").value), n = parseInt($("#z-workers").value, 10) || 1;
-      if (!s || !d) { $("#z-est").innerHTML = '<span class="small">Choose a service and duration for an estimate.</span>'; return ""; }
-      var mid = (s.rate[0] + s.rate[1]) / 2, job = mid * d.hours * n, fee = Math.max(C.fees.businessMin, job * C.fees.businessPct / 100);
-      var t = "Estimated job value " + R(job) + " (" + n + " x " + d.hours + " hrs x ~" + R(mid) + "/hr). Booking fee: " + R(fee) + " (" + C.fees.businessPct + "%, min " + R(C.fees.businessMin) + ").";
+      var s = svc($("#z-service").value), dv = $("#z-duration").value, d = dur(dv), n = parseInt($("#z-workers").value, 10) || 1;
+      if (!s) { $("#z-est").innerHTML = '<span class="small">Choose a service for an estimate.</span>'; return ""; }
+      var day = visitPrice(s.id, 8), t;
+      if (!d) t = "Ongoing contracts are quoted per month. Guide: " + R(day) + " per worker per 8-hour day.";
+      else { var one = visitPrice(s.id, d.hours), job = one * d.days * n;
+        t = "Estimated " + R(job) + " (" + n + (n === 1 ? " worker" : " workers") + " x " + d.days + (d.days === 1 ? " day" : " days") + " x " + R(one) + "). Flat PhandaHands rates, no service fee on business bookings."; }
       $("#z-est").textContent = t; return t;
     }
     form.addEventListener("input", est); form.addEventListener("change", est); est();

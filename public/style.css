@@ -93,3 +93,4 @@ summary{font-weight:700;cursor:pointer}
 
 .f.check label{display:flex;gap:.5rem;align-items:flex-start;font-weight:600;cursor:pointer}
 .f.check input{width:auto;margin:.2rem 0 0;flex:none}
+.stepper{display:flex;align-items:center;gap:12px}.stepper b{font-size:1.4em;min-width:2.5ch;text-align:center}

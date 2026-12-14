@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Request a booking | PhandaHands</title>
-<meta name="description" content="Request a vetted worker for a half day, full day or week. See the worker rate and booking fee before you send.">
+<meta name="description" content="Book a vetted cleaner, gardener, painter or handyman in KZN. One flat price, shown before you send.">
 <link rel="canonical" href="https://phandahands.co.za/book.html">
 <meta name="theme-color" content="#1F5C3A">
 <link rel="stylesheet" href="/style.css">
@@ -18,12 +18,20 @@
 <input type="hidden" name="from_name" value="PhandaHands Website">
 <input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
 <div class="f"><label for="b-service">Service</label><select id="b-service" required></select></div>
-<div class="f"><label for="b-duration">How long?</label><select id="b-duration" required></select></div>
+<div id="b-home" hidden>
 <div class="two-col">
-<div class="f"><label for="b-date">Date</label><input id="b-date" type="date" required></div>
+<div class="f"><label for="b-size">How big is your home?</label><select id="b-size"></select></div>
+<div class="f"><label for="b-pets">Do you have pets?</label><select id="b-pets"><option>No pets</option><option>Dogs</option><option>Cats</option><option>Dogs and cats</option><option>Other pets</option></select></div>
+</div>
+<div class="f"><label>Extra tasks</label><div id="b-extras" class="checks"></div></div>
+</div>
+<div class="f"><label>How long?</label><div class="stepper"><button class="btn ghost small" id="b-less" type="button" aria-label="Fewer hours">&minus;</button><b id="b-hours-show">4</b> hours<button class="btn ghost small" id="b-more" type="button" aria-label="More hours">+</button></div><input type="hidden" id="b-hours"><p class="small">We suggest the hours from your home size and extra tasks. Change them if you need to.</p></div>
+<div class="f"><label for="b-recurring">How often?</label><select id="b-recurring"><option value="none">Once-off</option><option value="weekly">Weekly</option><option value="fortnightly">Every 2 weeks</option></select></div>
+<div class="f" id="b-days-f" hidden><label>Which days?</label><div id="b-days" class="checks"></div><p class="small">Book 3 or more days a week and save. Regular bookings pay no service fee.</p></div>
+<div class="two-col">
+<div class="f"><label for="b-date" id="b-date-l">Date</label><input id="b-date" type="date" required></div>
 <div class="f"><label for="b-time">Start time</label><input id="b-time" type="time" value="08:00" required></div>
 </div>
-<div class="f"><label for="b-recurring">Repeat?</label><select id="b-recurring"><option value="none">Once-off</option><option value="weekly">Weekly</option><option value="fortnightly">Every 2 weeks</option></select></div>
 <div class="f"><label for="b-suburb">Suburb</label><select id="b-suburb" required></select></div>
 <div class="f"><label for="b-address">Street address</label><input id="b-address" autocomplete="street-address" required></div>
 <div class="f check"><label><input id="b-transport" type="checkbox"><span>Sponsor my worker&#39;s transport (+<span data-c="transport.perDay" data-fmt="r">R50</span> per working day, paid in full to your worker)</span></label></div>
