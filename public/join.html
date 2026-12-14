@@ -23,6 +23,8 @@
 <div class="card hl"><h3>Bring your own clients</h3><p>Already have clients? Invite them to book you through PhandaHands. Their first booking fee is free, and every job counts toward your reviews and ranking. You also get <span data-c="referral.workerCredit" data-fmt="r">R50</span> credit toward a Featured listing for each new client you bring.</p></div>
 <h2>Register</h2>
 <form id="join">
+<input type="hidden" name="from_name" value="PhandaHands Website">
+<input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
 <div class="f"><label for="j-name">Full name</label><input id="j-name" autocomplete="name" required></div>
 <div class="f"><label for="j-id">SA ID number</label><input id="j-id" inputmode="numeric" minlength="13" maxlength="13" pattern="[0-9]{13}" title="13-digit ID number" required></div>
 <div class="f"><label for="j-phone">WhatsApp number</label><input id="j-phone" type="tel" inputmode="tel" required></div>
@@ -48,7 +50,7 @@
 <label class="chk"><input type="checkbox" required> I agree that PhandaHands may check my ID and contact my references, and keep this information as set out in the <a href="/privacy.html">Privacy Policy</a> (POPIA).</label>
 <label class="chk"><input type="checkbox" required> I have read and agree to the <a href="/worker-terms.html">Worker Terms</a>.</label>
 <p id="j-err" class="err" hidden></p>
-<button class="btn big" type="submit">Send registration on WhatsApp</button>
+<button class="btn big" type="submit">Send registration</button>
 <p class="small">After sending, please WhatsApp us a clear photo of yourself and a copy of your ID.</p>
 </form>
 </main>

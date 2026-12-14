@@ -54,6 +54,6 @@ The 12 suburb pages (e.g. cleaners-umhlanga.html) are listed in config.js "areaP
 
 ## Still to do before launch
 
-- Replace every [EDIT] value in config.js
+- Replace every [EDIT] value in config.js (including "web3formsKey", the Web3Forms access key for phandahands@gmail.com: the worker registration and booking forms email submissions there)
 - Have a lawyer review Terms, Worker Terms, Privacy Policy and Cancellation Policy (marked [EDIT &ndash; lawyer to review])
 - Remove SAMPLE workers

@@ -15,6 +15,8 @@
 <h1>Request a booking</h1>
 <div id="b-worker"></div>
 <form id="book">
+<input type="hidden" name="from_name" value="PhandaHands Website">
+<input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
 <div class="f"><label for="b-service">Service</label><select id="b-service" required></select></div>
 <div class="f"><label for="b-duration">How long?</label><select id="b-duration" required></select></div>
 <div class="two-col">
@@ -34,7 +36,8 @@
 </div>
 <div class="f"><label for="b-ref">Referral code (optional)</label><input id="b-ref" placeholder="PH-XXXX123"></div>
 <div id="est" aria-live="polite"></div>
-<button class="btn big" type="submit">Send request on WhatsApp</button>
+<p id="b-err" class="err" hidden></p>
+<button class="btn big" type="submit">Send request</button>
 <p class="small">Your booking is confirmed once your payment is received. You pay PhandaHands and we pay your worker. By sending you agree to our <a href="/terms.html">Terms of Use</a> and <a href="/cancellation.html">Cancellation Policy</a>.</p>
 </form>
 <div class="card guarantee"><b>PhandaHands Guarantee</b>: every worker is ID- and reference-checked before joining, and we keep a record of every job they have done through PhandaHands, so you know who you are booking. Bookings made through PhandaHands only.</div>

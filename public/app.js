@@ -40,6 +40,36 @@
     window.open(waUrl(msg), "_blank");
     location.href = "/thanks.html";
   }
+  function stamp() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  /* Sends a form to Web3Forms. fields: ordered list of [label, value]. */
+  function sendEmail(form, subject, fields, errSel, onOk) {
+    var btn = $('button[type="submit"]', form), label = btn ? btn.textContent : "";
+    var err = $(errSel); if (err) err.hidden = true;
+    var data = { access_key: C.web3formsKey, subject: subject, from_name: (form.elements.from_name || {}).value || "PhandaHands Website",
+      botcheck: !!(form.elements.botcheck && form.elements.botcheck.checked) };
+    fields.concat([["Date and time submitted", stamp()]]).forEach(function (f) { data[f[0]] = f[1] === "" || f[1] == null ? "-" : String(f[1]); });
+    if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
+    fetch("https://api.web3forms.com/submit", {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(data)
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.success) throw new Error(j.message || "Send failed"); }); })
+      .then(onOk)
+      .catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        alertBox(errSel, "Sorry, your form could not be sent. Please check your connection and try again.");
+      });
+  }
+  function showThanks(form, d) {
+    var box = document.createElement("div");
+    box.id = "thanks"; box.className = "card"; box.setAttribute("role", "status");
+    box.innerHTML = thanksHtml(d, true);
+    form.parentNode.replaceChild(box, form);
+    fillConfig();
+    box.style.scrollMarginTop = "90px";
+    box.scrollIntoView({ block: "start" });
+  }
   function refCode(name, ph) {
     var n = (name || "").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "PH";
     var d = (ph || "").replace(/[^0-9]/g, "").slice(-3);
@@ -210,33 +240,41 @@
       e.preventDefault();
       var est = estimate(), d = dur($("#b-duration").value), rec = $("#b-recurring");
       var name = $("#b-name").value.trim(), ph = phone($("#b-phone").value);
-      var lines = ["*New booking request - PhandaHands*",
-        "Worker: " + (worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"),
-        "Service: " + svcLabel($("#b-service").value),
-        "Duration: " + d.label,
-        "Date: " + ddmmyyyy($("#b-date").value) + " at " + $("#b-time").value,
-        "Recurring: " + rec.options[rec.selectedIndex].text,
-        "Suburb: " + $("#b-suburb").value,
-        "Address: " + $("#b-address").value.trim(),
-        "Notes: " + ($("#b-notes").value.trim() || "-"),
-        "Name: " + name, "Phone: " + ph, "Email: " + ($("#b-email").value.trim() || "-"),
-        "Referral code: " + ($("#b-ref").value.trim() || "-"),
-        invite ? "Invited by worker: " + invite + " (first booking fee free)" : "",
-        "Estimate - worker's rate: " + est.line1, "Estimate - booking fee: " + R(est.fee),
-        "Transport sponsorship: " + (est.transport ? R(est.transport) : "No"),
-        est.total ? "Estimate - total: " + est.total : "",
-        worker ? "Rebook link: " + C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id) : ""];
-      sendAndThank("booking", lines.filter(Boolean).join(NL), { worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) });
+      var fields = [
+        ["Worker", worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"],
+        ["Service", svcLabel($("#b-service").value)],
+        ["Duration", d.label],
+        ["Date", ddmmyyyy($("#b-date").value)],
+        ["Start time", $("#b-time").value],
+        ["Repeat", rec.options[rec.selectedIndex].text],
+        ["Suburb", $("#b-suburb").value],
+        ["Street address", $("#b-address").value.trim()],
+        ["Transport sponsorship", est.transport ? "Yes, " + R(est.transport) : "No"],
+        ["Notes for worker", $("#b-notes").value.trim()],
+        ["Name", name],
+        ["Phone (WhatsApp)", ph],
+        ["Email", $("#b-email").value.trim()],
+        ["Referral code", $("#b-ref").value.trim()]];
+      if (invite) fields.push(["Invited by worker", invite + " (first booking fee free)"]);
+      fields.push(["Estimate - worker's rate", est.line1.replace(/&ndash;/g, "-")], ["Estimate - booking fee", R(est.fee)]);
+      if (est.total) fields.push(["Estimate - total", est.total]);
+      if (worker) fields.push(["Rebook link", C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id)]);
+      var em = $("#b-email").value.trim(); if (em) fields.push(["replyto", em]);
+      var d0 = { type: "booking", worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) };
+      sendEmail(form, "New Client Booking Request - PhandaHands", fields, "#b-err", function () { showThanks(form, d0); });
     });
   }
 
   /* ---------- thank you ---------- */
   function initThanks() {
     var d = {}; try { d = JSON.parse(sessionStorage.getItem("ph_last") || "{}"); } catch (e) {}
-    var box = $("#thanks"), html = "";
-    var resend = d.msg ? '<p><a class="btn ghost" href="' + waUrl(d.msg) + '" target="_blank" rel="noopener">WhatsApp didn’t open? Tap to send</a></p>' : "";
+    $("#thanks").innerHTML = thanksHtml(d, false);
+  }
+  function thanksHtml(d, inline) {
+    var html = "";
+    var resend = !inline && d.msg ? '<p><a class="btn ghost" href="' + waUrl(d.msg) + '" target="_blank" rel="noopener">WhatsApp didn’t open? Tap to send</a></p>' : "";
     if (d.type === "join") {
-      html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us on WhatsApp.</p>" +
+      html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us" + (inline ? "." : " on WhatsApp.") + "</p>" +
         "<ol><li><b>Send us your photo and a copy of your ID on WhatsApp</b> to " + esc(C.whatsappDisplay) + ".</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
         '<p class="small">Tip: invite your existing clients. Their first booking fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
     } else if (d.type === "business") {
@@ -251,7 +289,7 @@
         (d.ref ? '<div class="card hl"><b>Your referral code: ' + esc(d.ref) + "</b><p class='small'>Share it. When a friend books with it, you both get " + R(C.referral.customerDiscount) + ' off your next booking fee.</p><a class="btn small" href="https://wa.me/?text=' +
           encodeURIComponent("I use PhandaHands to book trusted workers. Use my code " + d.ref + " for R" + C.referral.customerDiscount + " off: " + C.siteUrl + "/book.html?ref=" + d.ref) + '" target="_blank" rel="noopener">Share on WhatsApp</a></div>' : "");
     }
-    box.innerHTML = html;
+    return html;
   }
 
   /* ---------- join ---------- */
@@ -272,13 +310,15 @@
       var sv = checked(form, "services");
       if (!sv.length) { alertBox("#j-err", "Please choose at least one service."); return; }
       var v = function (id) { return $(id).value.trim(); };
-      var lines = ["*New worker registration - PhandaHands*", "Full name: " + v("#j-name"), "ID number: " + v("#j-id"), "WhatsApp: " + phone(v("#j-phone")),
-        "Area: " + v("#j-area"), "Will travel to: " + (checked(form, "travel").join(", ") || "-"), "Services: " + sv.map(svcLabel).join(", "),
-        "Experience: " + v("#j-exp") + " years", "Hourly rate: R" + v("#j-rate"), "Available: " + (checked(form, "days").join(", ") || "-"),
-        "Languages: " + (checked(form, "langs").concat(v("#j-otherlang") ? [v("#j-otherlang")] : []).join(", ") || "-"), "Bio: " + v("#j-bio"),
-        "Reference 1: " + v("#j-r1n") + ", " + phone(v("#j-r1p")), "Reference 2: " + v("#j-r2n") + ", " + phone(v("#j-r2p")),
-        "POPIA consent for ID and reference checks: YES", "Agrees to Worker Terms: YES", "I will send my photo and ID copy on WhatsApp next."];
-      sendAndThank("join", lines.join(NL), { name: v("#j-name").split(" ")[0] });
+      var fields = [
+        ["Full name", v("#j-name")], ["SA ID number", v("#j-id")], ["WhatsApp number", phone(v("#j-phone"))],
+        ["Lives in", v("#j-area")], ["Will travel to", checked(form, "travel").join(", ")], ["Services", sv.map(svcLabel).join(", ")],
+        ["Years of experience", v("#j-exp")], ["Hourly rate", "R" + v("#j-rate")], ["Days available", checked(form, "days").join(", ")],
+        ["Languages", checked(form, "langs").join(", ")], ["Other language", v("#j-otherlang")], ["Short bio", v("#j-bio")],
+        ["Reference 1 name", v("#j-r1n")], ["Reference 1 phone", phone(v("#j-r1p"))],
+        ["Reference 2 name", v("#j-r2n")], ["Reference 2 phone", phone(v("#j-r2p"))],
+        ["POPIA consent for ID and reference checks", "Yes"], ["Agrees to Worker Terms", "Yes"]];
+      sendEmail(form, "New Worker Registration - PhandaHands", fields, "#j-err", function () { showThanks(form, { type: "join", name: v("#j-name").split(" ")[0] }); });
     });
   }
   function alertBox(sel, msg) { var el = $(sel); if (el) { el.textContent = msg; el.hidden = false; el.scrollIntoView({ block: "center" }); } }

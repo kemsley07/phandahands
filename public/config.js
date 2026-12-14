@@ -3,7 +3,8 @@ window.PH_CONFIG = {
   siteUrl: "https://phandahands.co.za",            // [EDIT]
   whatsapp: "27000000000",                          // [EDIT] business WhatsApp number, international format, no + or spaces
   whatsappDisplay: "+27 00 000 0000",               // [EDIT] how the number is shown on the site
-  email: "hello@phandahands.co.za",                 // [EDIT]
+  email: "phandahands@gmail.com",                   // [EDIT]
+  web3formsKey: "PASTE_KEY_HERE",                   // [EDIT] Web3Forms access key (create it for phandahands@gmail.com at web3forms.com). Form emails go to that address.
   confirmHours: 2,                                  // [EDIT] how fast you reply to booking requests (hours)
 
   fees: {
