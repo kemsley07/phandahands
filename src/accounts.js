@@ -1,0 +1,394 @@
+/*
+ * PhandaHands accounts: sign-in (Google, Facebook, email), worker registration with private ID/CV uploads,
+ * and the admin view of registrations.
+ *
+ * Storage (Cloudflare, see README):
+ *   DB     D1 database: users, sessions, uploads, registrations (tables are created automatically)
+ *   FILES  KV namespace: the uploaded ID and CV files. Never public: files are only sent to signed-in admins.
+ *
+ * Settings:
+ *   GOOGLE_CLIENT_ID      (variable, wrangler.jsonc)   GOOGLE_CLIENT_SECRET (secret)
+ *   FACEBOOK_APP_ID       (variable, wrangler.jsonc)   FACEBOOK_APP_SECRET  (secret)
+ *   SESSION_SECRET        (secret) any long random text, signs sign-in cookies
+ *   ADMIN_EMAILS          (variable) comma-separated emails that can open /admin.html
+ *   SITE_ORIGIN           (variable) https://phandahands.co.za
+ */
+
+const SESSION_DAYS = 30;
+const MAX_FILE = 5 * 1024 * 1024;
+const FB_VERSION = "v21.0";
+const PBKDF2_ITER = 100000; // Workers' maximum
+
+/* ---------- small helpers ---------- */
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+}
+function b64url(buf) {
+  let s = ""; const b = new Uint8Array(buf);
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function randomId(bytes = 24) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
+async function sha256(text) { return b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))); }
+async function hmac(secret, text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+}
+function safeEq(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+function str(v, max) { return String(v == null ? "" : v).trim().slice(0, max); }
+function cleanEmail(v) { const e = str(v, 200).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ""; }
+function role(v) { return v === "worker" ? "worker" : "client"; }
+function safeNext(v, r) {
+  const n = String(v || "");
+  if (n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") && !n.startsWith("/api/") && n.length < 500) return n;
+  return r === "worker" ? "/join.html" : "/account.html";
+}
+function getCookie(request, name) {
+  const c = request.headers.get("cookie") || "";
+  for (const part of c.split(";")) {
+    const i = part.indexOf("=");
+    if (i > -1 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return "";
+}
+function origin(env, request) { return (env.SITE_ORIGIN || new URL(request.url).origin).replace(/\/$/, ""); }
+/* Share cookies between phandahands.co.za and www.phandahands.co.za */
+function cookieDomain(request) {
+  const h = new URL(request.url).hostname;
+  return h === "phandahands.co.za" || h.endsWith(".phandahands.co.za") ? "; Domain=phandahands.co.za" : "";
+}
+function cookie(request, name, value, maxAge) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return name + "=" + encodeURIComponent(value) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge + secure + cookieDomain(request);
+}
+function redirect(to, cookies = []) {
+  const h = new Headers({ location: to, "cache-control": "no-store" });
+  cookies.forEach((c) => h.append("set-cookie", c));
+  return new Response(null, { status: 302, headers: h });
+}
+/* Block cross-site form posts (CSRF): POSTs must come from our own pages. */
+function sameOrigin(request, env) {
+  const o = request.headers.get("origin");
+  if (!o) return true;
+  const allowed = [new URL(request.url).origin, origin(env, request)];
+  try { const u = new URL(o); if (u.hostname.endsWith(".phandahands.co.za") || u.hostname === "phandahands.co.za") return true; } catch (e) { return false; }
+  return allowed.includes(o);
+}
+function adminList(env) { return String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean); }
+/* Admin needs a Google sign-in with a listed email: Google has checked that email belongs to them. Email/password sign-ups are never admin. */
+function isAdmin(env, user) { return !!(user && user.email && user.google_id && adminList(env).includes(user.email.toLowerCase())); }
+function ready(env) { return !!(env.DB && env.FILES); }
+/* Signing key for sign-in cookies: SESSION_SECRET if set, otherwise one made once and kept in the private store. */
+let secretCache = "";
+async function signingSecret(env) {
+  if (env.SESSION_SECRET) return env.SESSION_SECRET;
+  if (secretCache) return secretCache;
+  let s = await env.FILES.get("cfg:secret");
+  if (!s) { s = randomId(32); await env.FILES.put("cfg:secret", s); }
+  return (secretCache = s);
+}
+
+/* ---------- database ---------- */
+let schemaDone = false;
+async function schema(env) {
+  if (schemaDone) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT, name TEXT, role TEXT, google_id TEXT, facebook_id TEXT, pw_hash TEXT, pw_salt TEXT, created_at INTEGER)"),
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)"),
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_id)"),
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_facebook ON users(facebook_id)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT, expires INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, user_id TEXT, kind TEXT, filename TEXT, mime TEXT, size INTEGER, created_at INTEGER, registration_id TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS registrations (id TEXT PRIMARY KEY, user_id TEXT, data TEXT, status TEXT, created_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS login_fails (email TEXT, at INTEGER)")
+  ]);
+  schemaDone = true;
+}
+function publicUser(u) { return u ? { id: u.id, name: u.name || "", email: u.email || "", role: u.role || "client" } : null; }
+
+async function currentUser(request, env) {
+  const token = getCookie(request, "ph_s");
+  if (!token) return null;
+  const sid = await sha256(token);
+  const row = await env.DB.prepare("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires > ?").bind(sid, Date.now()).first();
+  return row || null;
+}
+async function startSession(request, env, userId) {
+  const token = randomId(32);
+  await env.DB.prepare("INSERT INTO sessions (id, user_id, expires) VALUES (?, ?, ?)").bind(await sha256(token), userId, Date.now() + SESSION_DAYS * 864e5).run();
+  return cookie(request, "ph_s", token, SESSION_DAYS * 86400);
+}
+
+/* Find or create the account for an OAuth sign-in. Links to an existing account with the same (verified) email. */
+async function oauthUser(env, provider, pid, email, name, r) {
+  const col = provider === "google" ? "google_id" : "facebook_id";
+  let u = await env.DB.prepare("SELECT * FROM users WHERE " + col + " = ?").bind(pid).first();
+  if (u) return u;
+  if (email) {
+    u = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+    if (u) {
+      // The email is proven by Google/Facebook. Anyone could have typed it into an email sign-up, so that password stops working.
+      await env.DB.prepare("UPDATE users SET " + col + " = ?, pw_hash = NULL, pw_salt = NULL WHERE id = ?").bind(pid, u.id).run();
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id).run();
+      u[col] = pid; return u;
+    }
+  }
+  const id = randomId(12);
+  await env.DB.prepare("INSERT INTO users (id, email, name, role, " + col + ", created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, email || null, str(name, 100), r, pid, Date.now()).run();
+  return { id, email, name, role: r, [col]: pid };
+}
+
+/* ---------- OAuth (Google, Facebook) ---------- */
+async function stateCookie(request, env, provider, r, next) {
+  const nonce = randomId(16);
+  const payload = [provider, r, next, nonce, Date.now()].map(encodeURIComponent).join("|");
+  const sig = await hmac(await signingSecret(env), payload);
+  return { nonce, cookie: cookie(request, "ph_o", payload + "." + sig, 600) };
+}
+async function readState(request, env, provider, stateParam) {
+  const raw = getCookie(request, "ph_o");
+  const dot = raw.lastIndexOf(".");
+  if (dot < 0) return null;
+  const payload = raw.slice(0, dot), sig = raw.slice(dot + 1);
+  if (!safeEq(sig, await hmac(await signingSecret(env), payload))) return null;
+  const [p, r, next, nonce, at] = payload.split("|").map(decodeURIComponent);
+  if (p !== provider || !safeEq(nonce, String(stateParam || "")) || Date.now() - Number(at) > 600000) return null;
+  return { role: role(r), next: safeNext(next, r) };
+}
+function providers(env) {
+  return { google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), facebook: !!(env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET), email: true };
+}
+function signinPage(r) { return r === "worker" ? "/signin-worker.html" : "/signin-client.html"; }
+function failBack(env, request, r, next, code) {
+  return redirect(origin(env, request) + signinPage(r) + "?error=" + code + "&next=" + encodeURIComponent(next), [cookie(request, "ph_o", "", 0)]);
+}
+
+async function oauthStart(request, env, provider) {
+  const url = new URL(request.url);
+  const r = role(url.searchParams.get("role")), next = safeNext(url.searchParams.get("next"), r);
+  if (!providers(env)[provider]) return failBack(env, request, r, next, "unavailable");
+  const st = await stateCookie(request, env, provider, r, next);
+  const cb = origin(env, request) + "/api/auth/" + provider + "/callback";
+  let to;
+  if (provider === "google") {
+    to = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID, redirect_uri: cb, response_type: "code", scope: "openid email profile", state: st.nonce, prompt: "select_account"
+    });
+  } else {
+    to = "https://www.facebook.com/" + FB_VERSION + "/dialog/oauth?" + new URLSearchParams({
+      client_id: env.FACEBOOK_APP_ID, redirect_uri: cb, response_type: "code", scope: "public_profile,email", state: st.nonce
+    });
+  }
+  return redirect(to, [st.cookie]);
+}
+
+async function oauthCallback(request, env, provider) {
+  const url = new URL(request.url);
+  const st = await readState(request, env, provider, url.searchParams.get("state"));
+  if (!st) return failBack(env, request, "client", "", "expired");
+  if (!url.searchParams.get("code")) return failBack(env, request, st.role, st.next, "cancelled");
+  const cb = origin(env, request) + "/api/auth/" + provider + "/callback";
+  let pid, email, name;
+  try {
+    if (provider === "google") {
+      const t = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code: url.searchParams.get("code"), client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: cb, grant_type: "authorization_code" })
+      }).then((r) => r.json());
+      if (!t.access_token) throw new Error("google token");
+      const p = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: "Bearer " + t.access_token } }).then((r) => r.json());
+      if (!p.sub) throw new Error("google profile");
+      pid = "g:" + p.sub; email = p.email_verified ? cleanEmail(p.email) : ""; name = p.name || p.given_name || "";
+    } else {
+      const t = await fetch("https://graph.facebook.com/" + FB_VERSION + "/oauth/access_token?" + new URLSearchParams({
+        client_id: env.FACEBOOK_APP_ID, client_secret: env.FACEBOOK_APP_SECRET, redirect_uri: cb, code: url.searchParams.get("code")
+      })).then((r) => r.json());
+      if (!t.access_token) throw new Error("facebook token");
+      const proof = await hmacHex(env.FACEBOOK_APP_SECRET, t.access_token);
+      const p = await fetch("https://graph.facebook.com/" + FB_VERSION + "/me?" + new URLSearchParams({ fields: "id,name,email", access_token: t.access_token, appsecret_proof: proof })).then((r) => r.json());
+      if (!p.id) throw new Error("facebook profile");
+      pid = "f:" + p.id; email = cleanEmail(p.email); name = p.name || "";
+    }
+  } catch (e) {
+    console.log("OAuth error", provider, String(e && e.message));
+    return failBack(env, request, st.role, st.next, "failed");
+  }
+  await schema(env);
+  const u = await oauthUser(env, provider, pid, email, name, st.role);
+  const sc = await startSession(request, env, u.id);
+  return redirect(origin(env, request) + st.next, [sc, cookie(request, "ph_o", "", 0)]);
+}
+async function hmacHex(secret, text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* ---------- email + password ---------- */
+async function hashPassword(pw, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: PBKDF2_ITER }, key, 256);
+  return b64url(bits);
+}
+async function readJson(request) { try { return await request.json(); } catch (e) { return null; } }
+
+async function emailSignup(request, env) {
+  const b = await readJson(request); if (!b) return json({ ok: false, error: "Bad request" }, 400);
+  const email = cleanEmail(b.email), name = str(b.name, 100), pw = String(b.password || ""), r = role(b.role);
+  if (!name) return json({ ok: false, error: "Please enter your name." }, 400);
+  if (!email) return json({ ok: false, error: "Please enter a valid email address." }, 400);
+  if (pw.length < 8) return json({ ok: false, error: "Your password needs at least 8 characters." }, 400);
+  const existing = await env.DB.prepare("SELECT id, pw_hash FROM users WHERE email = ?").bind(email).first();
+  if (existing) return json({ ok: false, error: existing.pw_hash ? "This email already has an account. Please sign in instead." : "This email already has an account. Please use Continue with Google or Facebook." }, 409);
+  const salt = randomId(16), id = randomId(12);
+  await env.DB.prepare("INSERT INTO users (id, email, name, role, pw_hash, pw_salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, email, name, r, await hashPassword(pw, salt), salt, Date.now()).run();
+  const sc = await startSession(request, env, id);
+  return json({ ok: true, user: publicUser({ id, email, name, role: r }) }, 200, { "set-cookie": sc });
+}
+
+async function emailSignin(request, env) {
+  const b = await readJson(request); if (!b) return json({ ok: false, error: "Bad request" }, 400);
+  const email = cleanEmail(b.email), pw = String(b.password || "");
+  const wrong = json({ ok: false, error: "That email and password don't match. Please try again." }, 401);
+  if (!email || !pw) return wrong;
+  const since = Date.now() - 15 * 60000;
+  const fails = await env.DB.prepare("SELECT COUNT(*) AS n FROM login_fails WHERE email = ? AND at > ?").bind(email, since).first();
+  if (fails && fails.n >= 10) return json({ ok: false, error: "Too many tries. Please wait 15 minutes and try again." }, 429);
+  const u = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+  if (!u || !u.pw_hash) {
+    await env.DB.prepare("INSERT INTO login_fails (email, at) VALUES (?, ?)").bind(email, Date.now()).run();
+    return u ? json({ ok: false, error: "This account uses Google or Facebook. Please use that button to sign in." }, 401) : wrong;
+  }
+  if (!safeEq(await hashPassword(pw, u.pw_salt), u.pw_hash)) {
+    await env.DB.prepare("INSERT INTO login_fails (email, at) VALUES (?, ?)").bind(email, Date.now()).run();
+    return wrong;
+  }
+  await env.DB.prepare("DELETE FROM login_fails WHERE email = ? OR at < ?").bind(email, since).run();
+  const sc = await startSession(request, env, u.id);
+  return json({ ok: true, user: publicUser(u) }, 200, { "set-cookie": sc });
+}
+
+async function signout(request, env) {
+  const token = getCookie(request, "ph_s");
+  if (token) await env.DB.prepare("DELETE FROM sessions WHERE id = ? OR expires < ?").bind(await sha256(token), Date.now()).run();
+  return json({ ok: true }, 200, { "set-cookie": cookie(request, "ph_s", "", 0) });
+}
+
+/* ---------- uploads (ID and CV) ---------- */
+function sniff(bytes) {
+  if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) return { mime: "application/pdf", ext: "pdf" };
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return { mime: "image/png", ext: "png" };
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { mime: "image/jpeg", ext: "jpg" };
+  return null;
+}
+async function upload(request, env, user) {
+  const kind = new URL(request.url).searchParams.get("kind");
+  if (kind !== "id" && kind !== "cv") return json({ ok: false, error: "Unknown document type." }, 400);
+  const len = Number(request.headers.get("content-length") || 0);
+  if (len > MAX_FILE + 100000) return json({ ok: false, error: "That file is too big. Please upload a file under 5 MB." }, 413);
+  const form = await request.formData().catch(() => null);
+  const file = form && form.get("file");
+  if (!file || typeof file === "string") return json({ ok: false, error: "No file was received. Please choose the file again." }, 400);
+  if (file.size === 0) return json({ ok: false, error: "That file is empty. Please choose another one." }, 400);
+  if (file.size > MAX_FILE) return json({ ok: false, error: "That file is too big. Please upload a file under 5 MB." }, 413);
+  const buf = await file.arrayBuffer();
+  const type = sniff(new Uint8Array(buf.slice(0, 8)));
+  if (!type) return json({ ok: false, error: "Please upload a PDF, JPG or PNG file." }, 415);
+  // Replace this person's earlier upload of the same kind that isn't part of a sent registration yet.
+  const old = await env.DB.prepare("SELECT id FROM uploads WHERE user_id = ? AND kind = ? AND registration_id IS NULL").bind(user.id, kind).all();
+  for (const o of old.results || []) { await env.FILES.delete("doc:" + o.id); }
+  await env.DB.prepare("DELETE FROM uploads WHERE user_id = ? AND kind = ? AND registration_id IS NULL").bind(user.id, kind).run();
+  const id = randomId(18);
+  const name = str(file.name, 120).replace(/[^\w .()-]/g, "_") || kind + "." + type.ext;
+  await env.FILES.put("doc:" + id, buf, { metadata: { mime: type.mime, user: user.id, kind } });
+  await env.DB.prepare("INSERT INTO uploads (id, user_id, kind, filename, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, user.id, kind, name, type.mime, file.size, Date.now()).run();
+  return json({ ok: true, id, kind, name, size: file.size });
+}
+
+/* ---------- worker registration ---------- */
+async function register(request, env, user) {
+  const b = await readJson(request); if (!b || typeof b.fields !== "object") return json({ ok: false, error: "Bad request" }, 400);
+  const pending = await env.DB.prepare("SELECT id, kind FROM uploads WHERE user_id = ? AND registration_id IS NULL").bind(user.id).all();
+  const docs = pending.results || [];
+  if (!docs.some((d) => d.kind === "id")) return json({ ok: false, error: "Please upload a copy of your ID first." }, 400);
+  const fields = {};
+  Object.keys(b.fields).slice(0, 40).forEach((k) => { fields[str(k, 80)] = str(b.fields[k], 2000); });
+  const id = "W-" + randomId(6).toUpperCase().replace(/[-_]/g, "X");
+  await env.DB.prepare("INSERT INTO registrations (id, user_id, data, status, created_at) VALUES (?, ?, ?, 'new', ?)").bind(id, user.id, JSON.stringify(fields), Date.now()).run();
+  await env.DB.prepare("UPDATE uploads SET registration_id = ? WHERE user_id = ? AND registration_id IS NULL").bind(id, user.id).run();
+  return json({ ok: true, id, cv: docs.some((d) => d.kind === "cv") });
+}
+async function myRegistration(env, user) {
+  const r = await env.DB.prepare("SELECT id, status, created_at FROM registrations WHERE user_id = ? ORDER BY created_at DESC LIMIT 1").bind(user.id).first();
+  const ups = await env.DB.prepare("SELECT id, kind, filename, size, registration_id FROM uploads WHERE user_id = ? ORDER BY created_at DESC").bind(user.id).all();
+  return json({ ok: true, registration: r || null, uploads: (ups.results || []).map((u) => ({ id: u.id, kind: u.kind, name: u.filename, size: u.size, sent: !!u.registration_id })) });
+}
+
+/* ---------- admin ---------- */
+async function adminRegistrations(env) {
+  const regs = await env.DB.prepare("SELECT r.id, r.data, r.status, r.created_at, u.name, u.email FROM registrations r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 500").all();
+  const ups = await env.DB.prepare("SELECT id, kind, filename, mime, size, registration_id FROM uploads WHERE registration_id IS NOT NULL").all();
+  const byReg = {};
+  (ups.results || []).forEach((u) => { (byReg[u.registration_id] = byReg[u.registration_id] || []).push({ id: u.id, kind: u.kind, name: u.filename, mime: u.mime, size: u.size }); });
+  return json({ ok: true, registrations: (regs.results || []).map((r) => ({
+    id: r.id, status: r.status, created_at: r.created_at, account: { name: r.name, email: r.email },
+    fields: JSON.parse(r.data || "{}"), docs: byReg[r.id] || []
+  })) });
+}
+async function adminStatus(request, env) {
+  const b = await readJson(request);
+  const st = b && ["new", "checking", "approved", "declined"].includes(b.status) ? b.status : "";
+  if (!st || !b.id) return json({ ok: false, error: "Bad request" }, 400);
+  await env.DB.prepare("UPDATE registrations SET status = ? WHERE id = ?").bind(st, str(b.id, 40)).run();
+  return json({ ok: true });
+}
+async function adminFile(env, id) {
+  const row = await env.DB.prepare("SELECT filename, mime FROM uploads WHERE id = ?").bind(id).first();
+  if (!row) return json({ ok: false, error: "Not found" }, 404);
+  const data = await env.FILES.get("doc:" + id, "arrayBuffer");
+  if (!data) return json({ ok: false, error: "Not found" }, 404);
+  return new Response(data, { headers: {
+    "content-type": row.mime, "content-disposition": 'inline; filename="' + row.filename.replace(/"/g, "") + '"',
+    "cache-control": "private, no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex"
+  } });
+}
+
+/* ---------- router ---------- */
+export async function handleAccounts(request, env, path) {
+  if (path === "/api/auth/providers") return json({ ...providers(env), ready: ready(env) });
+  if (!ready(env)) return json({ ok: false, error: "Sign-in is being set up. Please try again soon.", user: null }, 503);
+  if (request.method === "POST" && !sameOrigin(request, env)) return json({ ok: false, error: "Forbidden" }, 403);
+  await schema(env);
+
+  if (path === "/api/auth/google/start") return oauthStart(request, env, "google");
+  if (path === "/api/auth/facebook/start") return oauthStart(request, env, "facebook");
+  if (path === "/api/auth/google/callback") return oauthCallback(request, env, "google");
+  if (path === "/api/auth/facebook/callback") return oauthCallback(request, env, "facebook");
+  if (path === "/api/auth/email/signup" && request.method === "POST") return emailSignup(request, env);
+  if (path === "/api/auth/email/signin" && request.method === "POST") return emailSignin(request, env);
+  if (path === "/api/auth/signout" && request.method === "POST") return signout(request, env);
+
+  const user = await currentUser(request, env);
+  if (path === "/api/auth/me") return json({ ok: true, user: publicUser(user), admin: isAdmin(env, user) });
+  if (!user) return json({ ok: false, error: "Please sign in first." }, 401);
+
+  if (path === "/api/worker/upload" && request.method === "POST") return upload(request, env, user);
+  if (path === "/api/worker/register" && request.method === "POST") return register(request, env, user);
+  if (path === "/api/worker/me") return myRegistration(env, user);
+
+  if (path.startsWith("/api/admin/")) {
+    if (!isAdmin(env, user)) return json({ ok: false, error: "Admins only." }, 403);
+    if (path === "/api/admin/registrations") return adminRegistrations(env);
+    if (path === "/api/admin/status" && request.method === "POST") return adminStatus(request, env);
+    const m = path.match(/^\/api\/admin\/file\/([\w-]{10,40})$/);
+    if (m) return adminFile(env, m[1]);
+  }
+  return null;
+}

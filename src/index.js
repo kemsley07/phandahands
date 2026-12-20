@@ -6,6 +6,8 @@
  *   OZOW_PRIVATE_KEY  your Ozow private key
  *   OZOW_IS_TEST      "true" while testing, "false" for live payments (defaults to "true")
  */
+import { handleAccounts } from "./accounts.js";
+
 const OZOW_URL = "https://pay.ozow.com";
 const MIN_AMOUNT = 10;
 const MAX_AMOUNT = 50000;
@@ -96,6 +98,10 @@ export default {
     if (path === "/api/ozow/start" && request.method === "POST") return start(request, env);
     if (path === "/api/ozow/return") return back(request, env);
     if (path === "/api/ozow/notify" && request.method === "POST") return notify(request, env);
+    if (path.startsWith("/api/auth/") || path.startsWith("/api/worker/") || path.startsWith("/api/admin/")) {
+      const res = await handleAccounts(request, env, path);
+      if (res) return res;
+    }
     if (path.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404);
     return env.ASSETS.fetch(request);
   }

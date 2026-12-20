@@ -106,6 +106,139 @@
     });
   }
 
+  /* ---------- accounts ---------- */
+  /* AUTH resolves to { on: sign-in switched on, user, admin, providers }. If sign-in isn't set up, nothing is gated. */
+  var AUTH = Promise.all([
+    fetch("/api/auth/providers", { cache: "no-store" }).then(function (r) { return r.json(); }).catch(function () { return {}; }),
+    fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" }).then(function (r) { return r.json(); }).catch(function () { return {}; })
+  ]).then(function (a) {
+    var p = a[0] || {}, m = a[1] || {};
+    return { on: !!p.ready, user: m.user || null, admin: !!m.admin, providers: p };
+  });
+  function here() { return location.pathname + location.search; }
+  function signinUrl(role, next) { return "/signin-" + (role === "worker" ? "worker" : "client") + ".html?next=" + encodeURIComponent(next || here()); }
+  function api(path, body) {
+    return fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Something went wrong. Please try again."); return j; }); });
+  }
+  function gIcon() { return '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>'; }
+  function fIcon() { return '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#fff" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>'; }
+  /* Sign-in buttons and email forms, used on the sign-in pages and on the worker registration page. */
+  function signinBox(role, next, prov) {
+    var q = "?role=" + role + "&next=" + encodeURIComponent(next);
+    var social = (prov.google ? '<a class="btn social google" href="/api/auth/google/start' + q + '">' + gIcon() + "<span>Continue with Google</span></a>" : "") +
+      (prov.facebook ? '<a class="btn social facebook" href="/api/auth/facebook/start' + q + '">' + fIcon() + "<span>Continue with Facebook</span></a>" : "");
+    return '<div class="authbox">' + (social ? '<div class="socials">' + social + '</div><p class="or"><span>or use your email</span></p>' : "") +
+      '<div class="tabs" role="tablist"><button type="button" class="tab on" data-tab="in">Sign in</button><button type="button" class="tab" data-tab="up">Create account</button></div>' +
+      '<form class="auth-in"><div class="f"><label for="ai-email">Email</label><input id="ai-email" type="email" autocomplete="email" required></div>' +
+      '<div class="f"><label for="ai-pw">Password</label><input id="ai-pw" type="password" autocomplete="current-password" required></div>' +
+      '<p class="err" hidden></p><button class="btn big green" type="submit">Sign in</button>' +
+      '<p class="small">Forgot your password? Email <a href="mailto:' + esc(C.email) + '?subject=Reset%20my%20password">' + esc(C.email) + "</a> and we will help you get back in.</p></form>" +
+      '<form class="auth-up" hidden><div class="f"><label for="au-name">Full name</label><input id="au-name" autocomplete="name" required maxlength="100"></div>' +
+      '<div class="f"><label for="au-email">Email</label><input id="au-email" type="email" autocomplete="email" required></div>' +
+      '<div class="f"><label for="au-pw">Password (at least 8 characters)</label><input id="au-pw" type="password" autocomplete="new-password" minlength="8" required></div>' +
+      '<p class="err" hidden></p><button class="btn big green" type="submit">Create account</button></form></div>';
+  }
+  function wireSignin(box, role, next) {
+    $$(".tab", box).forEach(function (t) {
+      t.addEventListener("click", function () {
+        $$(".tab", box).forEach(function (x) { x.classList.toggle("on", x === t); });
+        $(".auth-in", box).hidden = t.getAttribute("data-tab") !== "in";
+        $(".auth-up", box).hidden = t.getAttribute("data-tab") !== "up";
+      });
+    });
+    function go(form, path, body) {
+      var btn = $('button[type="submit"]', form), label = btn.textContent, err = $(".err", form);
+      err.hidden = true; btn.disabled = true; btn.textContent = "Please wait...";
+      api(path, body).then(function () { location.href = next; }).catch(function (e) {
+        btn.disabled = false; btn.textContent = label; err.textContent = e.message; err.hidden = false;
+      });
+    }
+    $(".auth-in", box).addEventListener("submit", function (e) {
+      e.preventDefault(); go(e.target, "/api/auth/email/signin", { email: $("#ai-email", box).value, password: $("#ai-pw", box).value });
+    });
+    $(".auth-up", box).addEventListener("submit", function (e) {
+      e.preventDefault(); go(e.target, "/api/auth/email/signup", { name: $("#au-name", box).value, email: $("#au-email", box).value, password: $("#au-pw", box).value, role: role });
+    });
+  }
+  var SIGNIN_ERR = { cancelled: "Sign-in was cancelled. Please try again.", expired: "That sign-in took too long. Please try again.", failed: "We couldn't sign you in with that account. Please try again or use your email.", unavailable: "That sign-in option isn't available yet. Please use your email." };
+  function initSignin() {
+    var role = document.body.getAttribute("data-role") === "worker" ? "worker" : "client";
+    var next = qs("next"); if (!next || next.charAt(0) !== "/" || next.charAt(1) === "/") next = role === "worker" ? "/join.html" : "/account.html";
+    var box = $("#signin");
+    AUTH.then(function (a) {
+      if (a.user) { location.replace(next); return; }
+      var other = role === "worker" ? '<a href="' + signinUrl("client", "/workers.html") + '">Looking for a worker? Sign in here</a>' : '<a href="' + signinUrl("worker", "/join.html") + '">Are you a worker? Sign in here</a>';
+      var head = role === "worker" ? "<h1>Worker sign in</h1><p class='muted'>Sign in or create your free account to register with PhandaHands, upload your documents and see your status.</p>"
+        : "<h1>Sign in to book</h1><p class='muted'>Sign in or create a free account to send a booking request. It takes less than a minute, and we take you straight back to your booking.</p>";
+      if (!a.on) { box.innerHTML = head + '<p class="err">Sign-in is being set up. Please try again in a few minutes.</p>'; return; }
+      box.innerHTML = head + (qs("error") ? '<p class="err">' + esc(SIGNIN_ERR[qs("error")] || SIGNIN_ERR.failed) + "</p>" : "") + signinBox(role, next, a.providers) + '<p class="small switch">' + other + "</p>";
+      wireSignin(box, role, next);
+    });
+  }
+  function signout() { api("/api/auth/signout").catch(function () {}).then(function () { location.href = "/"; }); }
+  function initAccount() {
+    var box = $("#account");
+    AUTH.then(function (a) {
+      if (!a.on) { box.innerHTML = '<p class="err">Sign-in is being set up. Please try again in a few minutes.</p>'; return; }
+      if (!a.user) { location.replace(signinUrl("client", "/account.html")); return; }
+      var u = a.user;
+      var html = "<h1>Hi " + esc((u.name || "there").split(" ")[0]) + "</h1><div class='card'><p><b>Name:</b> " + esc(u.name || "-") + "<br><b>Email:</b> " + esc(u.email || "-") + "</p></div>";
+      html += '<div id="acc-worker"></div><div class="card"><h3>Book a worker</h3><p>Find a vetted worker near you and send a booking request.</p><a class="btn" href="/workers.html">Find a worker</a></div>';
+      if (a.admin) html += '<div class="card hl"><h3>Admin</h3><p>See worker registrations and their documents.</p><a class="btn" href="/admin.html">Open admin</a></div>';
+      html += '<p><button class="btn ghost" type="button" id="acc-out">Sign out</button></p>';
+      box.innerHTML = html;
+      $("#acc-out").addEventListener("click", signout);
+      fetch("/api/worker/me", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
+        var w = $("#acc-worker"); if (!w || !j.ok) return;
+        if (j.registration) {
+          var st = { "new": "Received: we will check your ID and call your references.", checking: "We are checking your ID and references.", approved: "Approved: your profile is being set up.", declined: "Not approved. Please contact us if you have questions." }[j.registration.status] || "Received";
+          w.innerHTML = '<div class="card guarantee"><h3>Your worker registration</h3><p><b>Reference:</b> ' + esc(j.registration.id) + "<br><b>Status:</b> " + esc(st) + "</p>" +
+            '<p class="small">Documents sent: ' + esc(j.uploads.filter(function (x) { return x.sent; }).map(function (x) { return x.kind === "id" ? "ID" : "CV"; }).join(", ") || "none") + ". Only the PhandaHands team can see them.</p></div>";
+        } else if (u.role === "worker") {
+          w.innerHTML = '<div class="card hl"><h3>Finish your worker registration</h3><p>Fill in your details and upload your ID to join PhandaHands.</p><a class="btn" href="/join.html">Register now</a></div>';
+        }
+      }).catch(function () {});
+    });
+  }
+  function initAdmin() {
+    var box = $("#admin");
+    AUTH.then(function (a) {
+      if (!a.user) { location.replace(signinUrl("client", "/admin.html")); return; }
+      if (!a.admin) { box.innerHTML = '<p class="err">This page is for the PhandaHands team only. Team members sign in with Continue with Google using the PhandaHands Gmail account.</p><p><button class="btn ghost" type="button" id="adm-out">Sign out and switch account</button></p>'; $("#adm-out").addEventListener("click", signout); return; }
+      function load() {
+        fetch("/api/admin/registrations", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
+          if (!j.ok) throw new Error(j.error);
+          if (!j.registrations.length) { box.innerHTML = "<p>No worker registrations yet.</p>"; return; }
+          box.innerHTML = '<p class="small">' + j.registrations.length + " registrations, newest first. Documents open only for signed-in admins.</p>" + j.registrations.map(function (r) {
+            var f = r.fields || {}, d = new Date(r.created_at);
+            var docs = r.docs.map(function (x) { return '<a class="btn small" target="_blank" rel="noopener" href="/api/admin/file/' + encodeURIComponent(x.id) + '">' + (x.kind === "id" ? "Open ID" : "Open CV") + "</a>"; }).join(" ") || '<span class="small">No documents</span>';
+            var rows = Object.keys(f).map(function (k) { return "<tr><td>" + esc(k) + "</td><td>" + esc(f[k]) + "</td></tr>"; }).join("");
+            var sel = '<select data-id="' + esc(r.id) + '" class="st">' + opts([{ v: "new", l: "New" }, { v: "checking", l: "Checking" }, { v: "approved", l: "Approved" }, { v: "declined", l: "Declined" }], r.status) + "</select>";
+            return '<details class="card"><summary>' + esc(f["Full name"] || r.account.name || r.id) + " &middot; " + esc(r.status) + ' <span class="small">' + d.toLocaleDateString("en-ZA") + "</span></summary>" +
+              '<p class="small">Ref ' + esc(r.id) + " &middot; account " + esc(r.account.email || "no email") + "</p><div class='row'>" + docs + "</div>" +
+              '<div class="f"><label>Status</label>' + sel + '</div><table class="tbl">' + rows + "</table></details>";
+          }).join("");
+          $$(".st", box).forEach(function (s) {
+            s.addEventListener("change", function () { api("/api/admin/status", { id: s.getAttribute("data-id"), status: s.value }).catch(function (e) { alert(e.message); }); });
+          });
+        }).catch(function () { box.innerHTML = '<p class="err">Could not load registrations. Please refresh.</p>'; });
+      }
+      load();
+    });
+  }
+  /* Signed-out visitors who tap a booking link go to sign-in first, then back to the same booking. */
+  function gateBookingLinks() {
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest ? e.target.closest('a[href]') : null; if (!a) return;
+      var u; try { u = new URL(a.getAttribute("href"), location.href); } catch (x) { return; }
+      if (u.origin !== location.origin || (u.pathname !== "/book.html" && u.pathname !== "/book")) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      AUTH.then(function (s) { location.href = s.on && !s.user ? signinUrl("client", u.pathname + u.search) : u.pathname + u.search; });
+    });
+  }
+
   /* ---------- layout ---------- */
   function header() {
     var h = $("#hdr"); if (!h) return;
@@ -113,8 +246,14 @@
       '<button class="menu" aria-label="Menu" type="button">Menu</button><nav>' +
       '<a href="/workers.html">Find a worker</a><a href="/join.html">Become a worker</a>' +
       '<a href="/plus.html">Plus</a><a href="/business.html">For business</a>' +
-      '<a href="/pricing.html">Pricing</a><a href="/faq.html">FAQ</a></nav></div>';
+      '<a href="/pricing.html">Pricing</a><a href="/faq.html">FAQ</a><a href="/signin-client.html" id="nav-acc" class="nav-acc" hidden>Sign in</a></nav></div>';
     $(".menu", h).addEventListener("click", function () { document.body.classList.toggle("open"); });
+    AUTH.then(function (a) {
+      var l = $("#nav-acc"); if (!l || !a.on) return;
+      if (a.user) { l.textContent = "My account"; l.href = "/account.html"; }
+      else l.href = signinUrl(document.body.getAttribute("data-page") === "join" ? "worker" : "client", document.body.getAttribute("data-page") === "join" ? "/join.html" : "/account.html");
+      l.hidden = false;
+    });
   }
   function footer() {
     var f = $("#ftr"); if (!f) return;
@@ -290,8 +429,9 @@
       return out;
     }
     form.addEventListener("input", estimate); form.addEventListener("change", estimate);
+    var workerReady = Promise.resolve();
     if (wid) {
-      loadWorkers().then(function (all) {
+      workerReady = loadWorkers().then(function (all) {
         worker = all.filter(function (x) { return x.id === wid; })[0];
         if (worker) {
           $("#b-worker").innerHTML = '<div class="card wsel">' + avatar(worker) + "<div><b>" + esc(worker.firstName) + "</b><br>" + stars(worker) +
@@ -303,8 +443,43 @@
       });
     }
     estimate();
+    var DRAFT = "ph_book_draft";
+    function saveDraft() {
+      var d = { url: here(), v: {}, c: {} };
+      $$("input, select, textarea", form).forEach(function (el) {
+        if (!el.id && !el.name) return;
+        if (el.type === "checkbox") { if (el.name) d.c[el.name + "|" + el.value] = el.checked; else d.v[el.id] = el.checked; }
+        else if (el.id && el.type !== "hidden" || el.id === "b-hours") d.v[el.id] = el.value;
+      });
+      d.manual = manual;
+      try { sessionStorage.setItem(DRAFT, JSON.stringify(d)); } catch (x) {}
+    }
+    function restoreDraft() {
+      var d; try { d = JSON.parse(sessionStorage.getItem(DRAFT) || "null"); } catch (x) { d = null; }
+      if (!d || d.url !== here()) return false;
+      sessionStorage.removeItem(DRAFT);
+      Object.keys(d.v).forEach(function (id) { var el = document.getElementById(id); if (!el) return; if (el.type === "checkbox") el.checked = d.v[id]; else el.value = d.v[id]; });
+      $$('input[type="checkbox"][name]', form).forEach(function (el) { var k = el.name + "|" + el.value; if (k in d.c) el.checked = d.c[k]; });
+      manual = !!d.manual; if (manual && d.v["b-hours"]) setHours(parseFloat(d.v["b-hours"]));
+      estimate();
+      return true;
+    }
+    var authState = { on: false, user: null };
+    AUTH.then(function (a) {
+      authState = a;
+      var restore = function () {
+        var back = restoreDraft();
+        if (a.user) {
+          if (a.user.name && !$("#b-name").value) $("#b-name").value = a.user.name;
+          if (a.user.email && !$("#b-email").value) $("#b-email").value = a.user.email;
+        }
+        if (back && a.user) $("#b-worker").insertAdjacentHTML("afterend", '<p class="card guarantee" role="status">You are signed in. Check your details below and press <b>Send request</b>.</p>');
+      };
+      workerReady.then(restore, restore);
+    });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (authState.on && !authState.user) { saveDraft(); location.href = signinUrl("client", here()); return; }
       var est = estimate(), rec = $("#b-recurring"), sv = svc($("#b-service").value);
       if (!est.fixed) { alertBox("#b-err", rec.value === "none" ? "Please choose a service." : "Please choose at least one day."); return; }
       var name = $("#b-name").value.trim(), ph = phone($("#b-phone").value), once = rec.value === "none";
@@ -348,7 +523,7 @@
     var resend = !inline && d.msg ? '<p><a class="btn ghost" href="' + waUrl(d.msg) + '" target="_blank" rel="noopener">WhatsApp didn’t open? Tap to send</a></p>' : "";
     if (d.type === "join") {
       html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us" + (inline ? "." : " on WhatsApp.") + "</p>" +
-        "<ol><li>" + (WA_ON ? "<b>Send us your photo and a copy of your ID on WhatsApp</b> to " + esc(C.whatsappDisplay) + "." : "<b>We will contact you on WhatsApp</b> to collect your photo and a copy of your ID.") + "</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
+        "<ol><li>" + (WA_ON ? "<b>Send us a clear photo of yourself on WhatsApp</b> to " + esc(C.whatsappDisplay) + " for your profile." : "<b>We will contact you on WhatsApp</b> to collect a photo of you for your profile.") + "</li><li>We check your ID and call your two references.</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
         '<p class="small">Tip: invite your existing clients. Their first service fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
     } else if (d.type === "business") {
       html = "<h1>Quote request sent</h1><p>We will reply within " + C.confirmHours + " working hours with available workers and a quote.</p>" + resend;
@@ -369,7 +544,44 @@
 
   /* ---------- join ---------- */
   function initJoin() {
-    var form = $("#join");
+    var form = $("#join"), gate = $("#j-gate"), uploaded = {}, authOn = false;
+    AUTH.then(function (a) {
+      authOn = a.on;
+      if (a.on && !a.user) {
+        gate.innerHTML = '<div class="card guarantee"><h3>Step 1: sign in</h3><p>Create your free worker account or sign in first. It keeps your ID and documents private and lets you check your status later.</p>' +
+          signinBox("worker", "/join.html", a.providers) + "</div>";
+        wireSignin(gate, "worker", "/join.html");
+        return;
+      }
+      form.hidden = false;
+      if (!a.on) { $$(".upload", form).forEach(function (el) { el.hidden = true; }); return; }
+      gate.innerHTML = '<p class="small">Signed in as <b>' + esc(a.user.name || a.user.email || "you") + "</b>.</p>";
+      if (a.user.name && !$("#j-name").value) $("#j-name").value = a.user.name;
+      fetch("/api/worker/me", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        if (j.registration) gate.innerHTML += '<div class="card hl"><p>We already have your registration (reference <b>' + esc(j.registration.id) + '</b>). You can see its status on <a href="/account.html">My account</a>. Only send this form again if your details changed.</p></div>';
+        (j.uploads || []).filter(function (u) { return !u.sent; }).forEach(function (u) { if (!uploaded[u.kind]) { uploaded[u.kind] = u; upMsg(u.kind, "ok", "Uploaded: " + u.name); } });
+      }).catch(function () {});
+    });
+    function upMsg(kind, cls, text) {
+      var m = $('.upload[data-kind="' + kind + '"] .up-msg', form); if (!m) return;
+      m.className = "up-msg " + cls; m.textContent = text;
+    }
+    $$(".upload", form).forEach(function (box) {
+      var kind = box.getAttribute("data-kind"), input = $('input[type="file"]', box);
+      input.addEventListener("change", function () {
+        var f = input.files && input.files[0]; if (!f) return;
+        var okType = /\.(pdf|jpe?g|png)$/i.test(f.name) || /^(application\/pdf|image\/(jpeg|png))$/.test(f.type);
+        if (!okType) { upMsg(kind, "bad", "Please choose a PDF, JPG or PNG file."); input.value = ""; return; }
+        if (f.size > 5 * 1024 * 1024) { upMsg(kind, "bad", "That file is too big. Please choose one under 5 MB."); input.value = ""; return; }
+        var fd = new FormData(); fd.append("file", f, f.name);
+        upMsg(kind, "busy", "Uploading " + f.name + "...");
+        fetch("/api/worker/upload?kind=" + kind, { method: "POST", body: fd, credentials: "same-origin" })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Upload failed. Please try again."); return j; }); })
+          .then(function (j) { uploaded[kind] = j; upMsg(kind, "ok", "Uploaded: " + j.name); })
+          .catch(function (e) { delete uploaded[kind]; input.value = ""; upMsg(kind, "bad", e.message || "Upload failed. Please try again."); });
+      });
+    });
     $("#j-area").innerHTML = opts(allSuburbs(), "", "Choose your area");
     $("#j-travel").innerHTML = checks("travel", allSuburbs());
     $("#j-services").innerHTML = checks("services", (C.services || []).map(function (s) { return { v: s.id, l: s.label }; }));
@@ -394,7 +606,16 @@
         ["Reference 1 name", v("#j-r1n")], ["Reference 1 phone", phone(v("#j-r1p"))],
         ["Reference 2 name", v("#j-r2n")], ["Reference 2 phone", phone(v("#j-r2p"))],
         ["POPIA consent for ID and reference checks", "Yes"], ["Agrees to Worker Terms", "Yes"]];
-      sendEmail(form, "New Worker Registration - PhandaHands", fields, "#j-err", function () { showThanks(form, { type: "join", name: v("#j-name").split(" ")[0] }); });
+      var done = function () { showThanks(form, { type: "join", name: v("#j-name").split(" ")[0] }); };
+      if (!authOn) { sendEmail(form, "New Worker Registration - PhandaHands", fields, "#j-err", done); return; }
+      if (!uploaded.id) { alertBox("#j-err", "Please upload a copy of your ID. Wait until it says Uploaded, then send."); return; }
+      var obj = {}; fields.forEach(function (f) { obj[f[0]] = f[1]; });
+      var btn = $('button[type="submit"]', form); btn.disabled = true; btn.textContent = "Sending...";
+      api("/api/worker/register", { fields: obj }).then(function (r) {
+        btn.disabled = false; btn.textContent = "Send registration";
+        fields.push(["Registration reference", r.id], ["Documents", "ID uploaded" + (r.cv ? ", CV uploaded" : ", no CV") + ". View them at " + C.siteUrl + "/admin.html"]);
+        sendEmail(form, "New Worker Registration - PhandaHands", fields, "#j-err", done);
+      }).catch(function (e) { btn.disabled = false; btn.textContent = "Send registration"; alertBox("#j-err", e.message); });
     });
   }
   function alertBox(sel, msg) { var el = $(sel); if (el) { el.textContent = msg; el.hidden = false; el.scrollIntoView({ block: "center" }); } }
@@ -467,7 +688,8 @@
 
   header(); footer(); fillConfig();
   var page = document.body.getAttribute("data-page");
-  var map = { workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, home: initHome, pay: initPay, paid: initPaid };
+  var map = { signin: initSignin, account: initAccount, admin: initAdmin, workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, home: initHome, pay: initPay, paid: initPaid };
   if (map[page]) map[page]();
+  gateBookingLinks();
   if (page === "thanks") fillConfig();
 })();

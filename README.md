@@ -16,6 +16,17 @@ Switch it on in Cloudflare: Workers & Pages > phandahands > Settings > Variables
 
 In the Ozow dashboard you can leave the site's notify/success/cancel/error URLs blank: the site sends them with every payment. Payments show in your Ozow dashboard; results are also logged in the Worker's logs.
 
+## Sign-in, worker documents and admin
+
+- Workers sign in at /signin-worker.html, clients at /signin-client.html (Google, Facebook, or email and password). Clients can browse without signing in, but must sign in to send a booking request; they come straight back to the booking they were on.
+- Workers sign in, then register on /join.html and upload their ID (required) and CV (optional): PDF, JPG or PNG up to 5 MB.
+- Documents are kept in a private Cloudflare KV store (binding FILES); account data in a D1 database (binding DB). Cloudflare creates both on deploy. Nothing is public: files are only sent to admins.
+- **Admin:** /admin.html lists registrations, opens documents and sets a status. Only emails in ADMIN_EMAILS (wrangler.jsonc) who sign in with **Continue with Google** can open it.
+- **Google sign-in:** put the Client ID in GOOGLE_CLIENT_ID (wrangler.jsonc) and the secret in Cloudflare as GOOGLE_CLIENT_SECRET. Redirect URI: https://phandahands.co.za/api/auth/google/callback
+- **Facebook sign-in:** App ID in FACEBOOK_APP_ID (wrangler.jsonc), secret in Cloudflare as FACEBOOK_APP_SECRET. Redirect URI: https://phandahands.co.za/api/auth/facebook/callback. Data deletion page: /data-deletion.html
+- The Google and Facebook buttons only show once both their ID and secret are set.
+- Forgot password: there is no reset email yet; people are asked to email phandahands@gmail.com.
+
 ## Change fees, prices, areas or contact details
 
 Everything lives in **public/config.js**. Lines marked "[EDIT]" are the ones to change:

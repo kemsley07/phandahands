@@ -23,7 +23,8 @@
 </div>
 <div class="card hl"><h3>Bring your own clients</h3><p>Already have clients? Invite them to book you through PhandaHands. Their first service fee is free, and every job counts toward your reviews and ranking. You also get <span data-c="referral.workerCredit" data-fmt="r">R50</span> credit toward a Featured listing for each new client you bring.</p></div>
 <h2>Register</h2>
-<form id="join">
+<div id="j-gate"></div>
+<form id="join" hidden>
 <input type="hidden" name="from_name" value="PhandaHands Website">
 <input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
 <div class="f"><label for="j-name">Full name</label><input id="j-name" autocomplete="name" required></div>
@@ -39,17 +40,21 @@
 <div class="f"><label for="j-bio">Short bio</label><textarea id="j-bio" maxlength="300" placeholder="What you are good at, in 2-3 sentences" required></textarea></div>
 <h3>Two references</h3>
 <p class="small">Past clients or employers we can phone.</p>
-<div class="two-col">
-<div class="f"><label for="j-r1n">Reference 1 name</label><input id="j-r1n" required></div>
-<div class="f"><label for="j-r1p">Reference 1 phone</label><input id="j-r1p" type="tel" required></div>
-<div class="f"><label for="j-r2n">Reference 2 name</label><input id="j-r2n" required></div>
-<div class="f"><label for="j-r2p">Reference 2 phone</label><input id="j-r2p" type="tel" required></div>
+<div class="two-col refs">
+<div class="f"><label for="j-r1n">Reference 1 name</label><input id="j-r1n" name="ref1_name" type="text" autocomplete="off" maxlength="80" required></div>
+<div class="f"><label for="j-r1p">Reference 1 phone</label><input id="j-r1p" name="ref1_phone" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="082 123 4567" required></div>
+<div class="f"><label for="j-r2n">Reference 2 name</label><input id="j-r2n" name="ref2_name" type="text" autocomplete="off" maxlength="80" required></div>
+<div class="f"><label for="j-r2p">Reference 2 phone</label><input id="j-r2p" name="ref2_phone" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="082 123 4567" required></div>
 </div>
+<h3>Your documents</h3>
+<p class="small">PDF, JPG or PNG, up to 5 MB each. A clear phone photo is fine. Only the PhandaHands team can see your documents.</p>
+<div class="f upload" data-kind="id"><label for="j-idfile">Copy of your ID <span class="req">(required)</span></label><input id="j-idfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
+<div class="f upload" data-kind="cv"><label for="j-cvfile">Your CV <span class="small">(optional, only if you have one)</span></label><input id="j-cvfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
 <label class="chk"><input type="checkbox" required> I agree that PhandaHands may check my ID and contact my references, and keep this information as set out in the <a href="/privacy.html">Privacy Policy</a> (POPIA).</label>
 <label class="chk"><input type="checkbox" required> I have read and agree to the <a href="/worker-terms.html">Worker Terms</a>.</label>
 <p id="j-err" class="err" hidden></p>
 <button class="btn big" type="submit">Send registration</button>
-<p class="small">After sending, please WhatsApp us a clear photo of yourself and a copy of your ID.</p>
+<p class="small">After sending, please WhatsApp us a clear photo of yourself for your profile.</p>
 </form>
 </main>
 <footer id="ftr"></footer>

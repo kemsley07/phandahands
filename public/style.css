@@ -95,3 +95,30 @@ summary{font-weight:700;cursor:pointer}
 .f.check label{display:flex;gap:.5rem;align-items:flex-start;font-weight:600;cursor:pointer}
 .f.check input{width:auto;margin:.2rem 0 0;flex:none}
 .stepper{display:flex;align-items:center;gap:12px}.stepper b{font-size:1.4em;min-width:2.5ch;text-align:center}
+/* references and uploads: one column on phones so every box fits */
+.two-col>*{min-width:0}
+@media(max-width:560px){.two-col.refs{grid-template-columns:1fr}}
+.upload input[type=file]{padding:10px;background:var(--bg)}
+.up-msg{margin:6px 0 0;font-size:.92rem;font-weight:600}
+.up-msg:empty{display:none}
+.up-msg.ok{color:var(--g)}.up-msg.ok:before{content:"\2713  "}
+.up-msg.bad{color:#8a1c1c;background:#ffe0e0;padding:8px 10px;border-radius:8px}
+.up-msg.busy{color:var(--mut)}
+.req{font-weight:400;color:var(--mut);font-size:.88rem}
+
+form>.chk{display:block;position:relative;padding-left:28px;margin:0 0 10px}
+form>.chk input{position:absolute;left:0;top:5px}
+/* sign in */
+main.narrow{max-width:560px}
+.authbox{margin:14px 0}
+.socials{display:grid;gap:10px}
+.btn.social{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:13px 16px}
+.btn.social.google{background:#fff;color:#1f1f1f;border:1px solid #b9c7bd}
+.btn.social.facebook{background:#1877F2;color:#fff}
+.or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:.9rem;margin:16px 0}
+.or:before,.or:after{content:"";flex:1;border-top:1px solid var(--line)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;background:var(--bg);padding:4px;border-radius:12px}
+.tab{flex:1;border:0;background:none;padding:10px;border-radius:9px;font:inherit;font-weight:700;color:var(--mut);cursor:pointer}
+.tab.on{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.switch{margin-top:16px}
+.nav nav a.nav-acc{font-weight:700;color:var(--y)}
