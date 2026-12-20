@@ -206,25 +206,57 @@
     AUTH.then(function (a) {
       if (!a.user) { location.replace(signinUrl("client", "/admin.html")); return; }
       if (!a.admin) { box.innerHTML = '<p class="err">This page is for the PhandaHands team only. Team members sign in with Continue with Google using the PhandaHands Gmail account.</p><p><button class="btn ghost" type="button" id="adm-out">Sign out and switch account</button></p>'; $("#adm-out").addEventListener("click", signout); return; }
-      function load() {
-        fetch("/api/admin/registrations", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
-          if (!j.ok) throw new Error(j.error);
-          if (!j.registrations.length) { box.innerHTML = "<p>No worker registrations yet.</p>"; return; }
-          box.innerHTML = '<p class="small">' + j.registrations.length + " registrations, newest first. Documents open only for signed-in admins.</p>" + j.registrations.map(function (r) {
-            var f = r.fields || {}, d = new Date(r.created_at);
-            var docs = r.docs.map(function (x) { return '<a class="btn small" target="_blank" rel="noopener" href="/api/admin/file/' + encodeURIComponent(x.id) + '">' + (x.kind === "id" ? "Open ID" : "Open CV") + "</a>"; }).join(" ") || '<span class="small">No documents</span>';
-            var rows = Object.keys(f).map(function (k) { return "<tr><td>" + esc(k) + "</td><td>" + esc(f[k]) + "</td></tr>"; }).join("");
-            var sel = '<select data-id="' + esc(r.id) + '" class="st">' + opts([{ v: "new", l: "New" }, { v: "checking", l: "Checking" }, { v: "approved", l: "Approved" }, { v: "declined", l: "Declined" }], r.status) + "</select>";
-            return '<details class="card"><summary>' + esc(f["Full name"] || r.account.name || r.id) + " &middot; " + esc(r.status) + ' <span class="small">' + d.toLocaleDateString("en-ZA") + "</span></summary>" +
-              '<p class="small">Ref ' + esc(r.id) + " &middot; account " + esc(r.account.email || "no email") + "</p><div class='row'>" + docs + "</div>" +
-              '<div class="f"><label>Status</label>' + sel + '</div><table class="tbl">' + rows + "</table></details>";
-          }).join("");
-          $$(".st", box).forEach(function (s) {
-            s.addEventListener("change", function () { api("/api/admin/status", { id: s.getAttribute("data-id"), status: s.value }).catch(function (e) { alert(e.message); }); });
+      var get = function (u) { return fetch(u, { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error); return j; }); };
+      var dt = function (ms) { var d = new Date(ms); return d.toLocaleDateString("en-ZA", { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }); };
+      var tile = function (n, l, sub) { return '<div class="tile"><b>' + esc(n) + "</b><span>" + esc(l) + "</span>" + (sub ? '<small>' + esc(sub) + "</small>" : "") + "</div>"; };
+      var fieldsTable = function (f) { return '<table class="tbl">' + Object.keys(f).map(function (k) { return "<tr><td>" + esc(k) + "</td><td>" + esc(f[k]) + "</td></tr>"; }).join("") + "</table>"; };
+      Promise.all([get("/api/admin/summary"), get("/api/admin/registrations")]).then(function (res) {
+        var S = res[0], R = res[1].registrations, T = S.totals;
+        var regNew = (T.registrations["new"] || 0) + (T.registrations.checking || 0);
+        var regAll = Object.keys(T.registrations).reduce(function (a, k) { return a + T.registrations[k]; }, 0);
+        var max = Math.max.apply(null, S.daily.map(function (d) { return d.views; }).concat([1]));
+        var html = '<div class="tiles">' +
+          tile(T.visitorsToday, "Visitors today", T.visitors7 + " this week") +
+          tile(T.views7, "Page views", "last 7 days") +
+          tile(T.bookings7, "Booking requests", T.bookings + " in total") +
+          tile(regNew, "Workers to check", regAll + " registered") +
+          tile(T.users.client || 0, "Client accounts", "") +
+          tile(T.users.worker || 0, "Worker accounts", "") + "</div>";
+        html += '<div class="card"><h3>Visitors, last 14 days</h3><div class="bars">' + S.daily.map(function (d) {
+          return '<div class="bar" title="' + esc(d.day) + ": " + d.visitors + " visitors, " + d.views + ' views"><i style="height:' + Math.round(d.views / max * 100) + '%"></i><span>' + esc(d.day.slice(8)) + "</span></div>";
+        }).join("") + '</div><p class="small">Bars show page views per day. Counting started on 20 Dec 2026. ' + T.visitors30 + " visitors in the last 30 days.</p>" +
+          (S.topPages.length ? '<table class="tbl"><tr><th>Top pages, 7 days</th><th>Views</th></tr>' + S.topPages.map(function (p) { return "<tr><td>" + esc(p.path) + "</td><td>" + p.n + "</td></tr>"; }).join("") + "</table>" : "") + "</div>";
+        html += '<div class="tabs" role="tablist"><button type="button" class="tab on" data-tab="b">Bookings (' + S.bookings.length + ')</button><button type="button" class="tab" data-tab="w">Workers (' + R.length + ')</button><button type="button" class="tab" data-tab="c">Accounts (' + S.accounts.length + ")</button></div>";
+        html += '<div class="pane" data-pane="b">' + (S.bookings.length ? S.bookings.map(function (b) {
+          var f = b.fields || {};
+          var sel = '<select class="bst" data-id="' + esc(b.id) + '">' + opts([{ v: "new", l: "New" }, { v: "confirmed", l: "Worker confirmed" }, { v: "paid", l: "Paid" }, { v: "done", l: "Done" }, { v: "cancelled", l: "Cancelled" }], b.status) + "</select>";
+          return '<details class="card"><summary>' + esc(f["Service"] || "Booking") + " &middot; " + esc(f["Name"] || b.account.name || "") + ' <span class="small">' + esc(f["Date"] || f["Start date"] || "") + " &middot; " + esc(f["Total due"] || f["Total per week"] || f["Total per 2 weeks"] || "") + " &middot; " + esc(b.status) + "</span></summary>" +
+            '<p class="small">Ref ' + esc(b.id) + " &middot; sent " + esc(dt(b.created_at)) + " &middot; account " + esc(b.account.email || "-") + '</p><div class="f"><label>Status</label>' + sel + "</div>" + fieldsTable(f) + "</details>";
+        }).join("") : "<p>No booking requests yet. New ones show here as well as in your Gmail.</p>") + "</div>";
+        html += '<div class="pane" data-pane="w" hidden>' + (R.length ? R.map(function (r) {
+          var f = r.fields || {};
+          var docs = r.docs.map(function (x) { return '<a class="btn small" target="_blank" rel="noopener" href="/api/admin/file/' + encodeURIComponent(x.id) + '">' + (x.kind === "id" ? "Open ID" : "Open CV") + "</a>"; }).join(" ") || '<span class="small">No documents</span>';
+          var hasCv = r.docs.some(function (x) { return x.kind === "cv"; });
+          var sel = '<select data-id="' + esc(r.id) + '" class="st">' + opts([{ v: "new", l: "New" }, { v: "checking", l: "Checking" }, { v: "approved", l: "Approved" }, { v: "declined", l: "Declined" }], r.status) + "</select>";
+          return '<details class="card"><summary>' + esc(f["Full name"] || r.account.name || r.id) + ' <span class="small">' + esc(f["Services"] || "") + " &middot; ID " + (r.docs.some(function (x) { return x.kind === "id"; }) ? "&#10003;" : "missing") + " &middot; CV " + (hasCv ? "&#10003;" : "none") + " &middot; " + esc(r.status) + "</span></summary>" +
+            '<p class="small">Ref ' + esc(r.id) + " &middot; sent " + esc(dt(r.created_at)) + " &middot; account " + esc(r.account.email || "no email") + "</p><div class='row'>" + docs + "</div>" +
+            '<div class="f"><label>Status</label>' + sel + "</div>" + fieldsTable(f) + "</details>";
+        }).join("") : "<p>No worker registrations yet.</p>") + "</div>";
+        html += '<div class="pane" data-pane="c" hidden>' + (S.accounts.length ? '<div class="card"><table class="tbl"><tr><th>Name</th><th>Type</th><th>Joined</th></tr>' + S.accounts.map(function (u) {
+          return "<tr><td>" + esc(u.name || "-") + '<br><span class="small">' + esc(u.email || "no email") + " &middot; " + esc(u.via) + "</span></td><td>" + (u.role === "worker" ? "Worker" + (u.registered ? "" : '<br><span class="small">not registered yet</span>') : "Client" + (u.bookings ? '<br><span class="small">' + u.bookings + " booking" + (u.bookings === 1 ? "" : "s") + "</span>" : "")) + "</td><td>" + esc(new Date(u.created_at).toLocaleDateString("en-ZA")) + "</td></tr>";
+        }).join("") + "</table></div>" : "<p>No accounts yet.</p>") + "</div>";
+        html += '<p class="small">Signed in as ' + esc(a.user.email) + '. <a href="#" id="adm-refresh">Refresh</a></p>';
+        box.innerHTML = html;
+        $$(".tab", box).forEach(function (t) {
+          t.addEventListener("click", function () {
+            $$(".tab", box).forEach(function (x) { x.classList.toggle("on", x === t); });
+            $$(".pane", box).forEach(function (p) { p.hidden = p.getAttribute("data-pane") !== t.getAttribute("data-tab"); });
           });
-        }).catch(function () { box.innerHTML = '<p class="err">Could not load registrations. Please refresh.</p>'; });
-      }
-      load();
+        });
+        $$(".st", box).forEach(function (s) { s.addEventListener("change", function () { api("/api/admin/status", { id: s.getAttribute("data-id"), status: s.value }).catch(function (e) { alert(e.message); }); }); });
+        $$(".bst", box).forEach(function (s) { s.addEventListener("change", function () { api("/api/admin/booking-status", { id: s.getAttribute("data-id"), status: s.value }).catch(function (e) { alert(e.message); }); }); });
+        $("#adm-refresh").addEventListener("click", function (e) { e.preventDefault(); location.reload(); });
+      }).catch(function () { box.innerHTML = '<p class="err">Could not load the dashboard. Please refresh.</p>'; });
     });
   }
   /* Signed-out visitors who tap a booking link go to sign-in first, then back to the same booking. */
@@ -509,7 +541,11 @@
       if (worker) fields.push(["Rebook link", C.siteUrl + "/book.html?worker=" + encodeURIComponent(worker.id)]);
       var em = $("#b-email").value.trim(); if (em) fields.push(["replyto", em]);
       var d0 = { type: "booking", bookRef: bref, amount: est.fixed, per: once ? "" : (rec.value === "weekly" ? "week" : "2 weeks"), phone: ph, worker: worker ? worker.id : "", workerName: worker ? worker.firstName : "", name: name, ref: refCode(name, ph) };
-      sendEmail(form, "New Client Booking Request - PhandaHands", fields, "#b-err", function () { showThanks(form, d0); });
+      var mail = function () { sendEmail(form, "New Client Booking Request - PhandaHands", fields, "#b-err", function () { showThanks(form, d0); }); };
+      if (authState.on && authState.user) {
+        var obj = {}; fields.forEach(function (f) { obj[f[0]] = f[1]; });
+        api("/api/worker/booking", { fields: obj }).then(mail, mail);
+      } else mail();
     });
   }
 
@@ -691,5 +727,8 @@
   var map = { signin: initSignin, account: initAccount, admin: initAdmin, workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, home: initHome, pay: initPay, paid: initPaid };
   if (map[page]) map[page]();
   gateBookingLinks();
+  if (page !== "admin" && page !== "account") {
+    try { var tb = JSON.stringify({ path: location.pathname }); if (!(navigator.sendBeacon && navigator.sendBeacon("/api/auth/track", tb))) fetch("/api/auth/track", { method: "POST", body: tb, keepalive: true }); } catch (e) {}
+  }
   if (page === "thanks") fillConfig();
 })();

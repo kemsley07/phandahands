@@ -104,7 +104,10 @@ async function schema(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT, expires INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, user_id TEXT, kind TEXT, filename TEXT, mime TEXT, size INTEGER, created_at INTEGER, registration_id TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS registrations (id TEXT PRIMARY KEY, user_id TEXT, data TEXT, status TEXT, created_at INTEGER)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS login_fails (email TEXT, at INTEGER)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS login_fails (email TEXT, at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS bookings (id TEXT PRIMARY KEY, user_id TEXT, data TEXT, status TEXT, created_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS pageviews (day TEXT, path TEXT, views INTEGER, PRIMARY KEY (day, path))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, PRIMARY KEY (day, vid))")
   ]);
   schemaDone = true;
 }
@@ -360,6 +363,77 @@ async function adminFile(env, id) {
   } });
 }
 
+/* ---------- traffic (simple counts for the owner dashboard) ---------- */
+function today(offset = 0) {
+  // South African date (UTC+2)
+  return new Date(Date.now() + 2 * 3600e3 - offset * 864e5).toISOString().slice(0, 10);
+}
+async function track(request, env) {
+  const ua = request.headers.get("user-agent") || "";
+  if (/bot|crawl|spider|slurp|preview|headless|lighthouse/i.test(ua)) return new Response(null, { status: 204 });
+  const b = await readJson(request) || {};
+  let path = str(b.path, 120).split("?")[0].replace(/\.html$/, "") || "/";
+  if (!path.startsWith("/") || /^\/(admin|account|api)/.test(path)) return new Response(null, { status: 204 });
+  if (path === "/index") path = "/";
+  const day = today();
+  const vid = (await sha256((request.headers.get("cf-connecting-ip") || "") + "|" + ua + "|" + day + "|" + (await signingSecret(env)))).slice(0, 22);
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO visits (day, vid) VALUES (?, ?)").bind(day, vid),
+    env.DB.prepare("INSERT INTO pageviews (day, path, views) VALUES (?, ?, 1) ON CONFLICT(day, path) DO UPDATE SET views = views + 1").bind(day, path)
+  ]);
+  return new Response(null, { status: 204 });
+}
+
+/* ---------- booking requests (kept so the owner dashboard can list them; they are still emailed too) ---------- */
+async function saveBooking(request, env, user) {
+  const b = await readJson(request); if (!b || typeof b.fields !== "object") return json({ ok: false, error: "Bad request" }, 400);
+  const fields = {};
+  Object.keys(b.fields).slice(0, 40).forEach((k) => { fields[str(k, 80)] = str(b.fields[k], 2000); });
+  const id = str(fields["Booking reference"], 30) || "PH-" + randomId(6);
+  await env.DB.prepare("INSERT OR REPLACE INTO bookings (id, user_id, data, status, created_at) VALUES (?, ?, ?, 'new', ?)").bind(id, user.id, JSON.stringify(fields), Date.now()).run();
+  return json({ ok: true, id });
+}
+
+/* ---------- owner dashboard summary ---------- */
+async function adminSummary(env) {
+  const d7 = today(6), d30 = today(29), d14 = today(13), wk = Date.now() - 7 * 864e5;
+  const q = (sql, ...a) => env.DB.prepare(sql).bind(...a);
+  const r = await env.DB.batch([
+    q("SELECT COUNT(*) AS n FROM visits WHERE day = ?", today()),
+    q("SELECT COUNT(*) AS n FROM visits WHERE day >= ?", d7),
+    q("SELECT COUNT(*) AS n FROM visits WHERE day >= ?", d30),
+    q("SELECT COALESCE(SUM(views),0) AS n FROM pageviews WHERE day >= ?", d7),
+    q("SELECT role, COUNT(*) AS n FROM users GROUP BY role"),
+    q("SELECT status, COUNT(*) AS n FROM registrations GROUP BY status"),
+    q("SELECT COUNT(*) AS n FROM bookings"),
+    q("SELECT COUNT(*) AS n FROM bookings WHERE created_at > ?", wk),
+    q("SELECT day, COUNT(*) AS n FROM visits WHERE day >= ? GROUP BY day", d14),
+    q("SELECT day, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY day", d14),
+    q("SELECT path, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY path ORDER BY n DESC LIMIT 10", d7),
+    q("SELECT b.id, b.data, b.status, b.created_at, u.email, u.name FROM bookings b LEFT JOIN users u ON u.id = b.user_id ORDER BY b.created_at DESC LIMIT 100"),
+    q("SELECT u.id, u.name, u.email, u.role, u.created_at, u.google_id IS NOT NULL AS g, u.facebook_id IS NOT NULL AS f, (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id) AS bookings, (SELECT COUNT(*) FROM registrations r WHERE r.user_id = u.id) AS regs FROM users u ORDER BY u.created_at DESC LIMIT 200")
+  ]);
+  const rows = (i) => r[i].results || [];
+  const one = (i) => (rows(i)[0] || {}).n || 0;
+  const byKey = (i, k) => { const o = {}; rows(i).forEach((x) => { o[x[k] || "client"] = x.n; }); return o; };
+  const days = []; for (let i = 13; i >= 0; i--) days.push(today(i));
+  const vMap = {}, pMap = {}; rows(8).forEach((x) => { vMap[x.day] = x.n; }); rows(9).forEach((x) => { pMap[x.day] = x.n; });
+  return json({ ok: true,
+    totals: { visitorsToday: one(0), visitors7: one(1), visitors30: one(2), views7: one(3), users: byKey(4, "role"), registrations: byKey(5, "status"), bookings: one(6), bookings7: one(7) },
+    daily: days.map((d) => ({ day: d, visitors: vMap[d] || 0, views: pMap[d] || 0 })),
+    topPages: rows(10),
+    bookings: rows(11).map((b) => ({ id: b.id, status: b.status, created_at: b.created_at, account: { name: b.name, email: b.email }, fields: JSON.parse(b.data || "{}") })),
+    accounts: rows(12).map((u) => ({ name: u.name, email: u.email, role: u.role, created_at: u.created_at, via: u.g ? "Google" : u.f ? "Facebook" : "Email", bookings: u.bookings, registered: u.regs > 0 }))
+  });
+}
+async function adminBookingStatus(request, env) {
+  const b = await readJson(request);
+  const st = b && ["new", "confirmed", "paid", "done", "cancelled"].includes(b.status) ? b.status : "";
+  if (!st || !b.id) return json({ ok: false, error: "Bad request" }, 400);
+  await env.DB.prepare("UPDATE bookings SET status = ? WHERE id = ?").bind(st, str(b.id, 40)).run();
+  return json({ ok: true });
+}
+
 /* ---------- router ---------- */
 export async function handleAccounts(request, env, path) {
   if (path === "/api/auth/providers") return json({ ...providers(env), ready: ready(env) });
@@ -374,6 +448,7 @@ export async function handleAccounts(request, env, path) {
   if (path === "/api/auth/email/signup" && request.method === "POST") return emailSignup(request, env);
   if (path === "/api/auth/email/signin" && request.method === "POST") return emailSignin(request, env);
   if (path === "/api/auth/signout" && request.method === "POST") return signout(request, env);
+  if (path === "/api/auth/track" && request.method === "POST") return track(request, env);
 
   const user = await currentUser(request, env);
   if (path === "/api/auth/me") return json({ ok: true, user: publicUser(user), admin: isAdmin(env, user) });
@@ -382,11 +457,14 @@ export async function handleAccounts(request, env, path) {
   if (path === "/api/worker/upload" && request.method === "POST") return upload(request, env, user);
   if (path === "/api/worker/register" && request.method === "POST") return register(request, env, user);
   if (path === "/api/worker/me") return myRegistration(env, user);
+  if (path === "/api/worker/booking" && request.method === "POST") return saveBooking(request, env, user);
 
   if (path.startsWith("/api/admin/")) {
     if (!isAdmin(env, user)) return json({ ok: false, error: "Admins only." }, 403);
     if (path === "/api/admin/registrations") return adminRegistrations(env);
     if (path === "/api/admin/status" && request.method === "POST") return adminStatus(request, env);
+    if (path === "/api/admin/summary") return adminSummary(env);
+    if (path === "/api/admin/booking-status" && request.method === "POST") return adminBookingStatus(request, env);
     const m = path.match(/^\/api\/admin\/file\/([\w-]{10,40})$/);
     if (m) return adminFile(env, m[1]);
   }
