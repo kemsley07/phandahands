@@ -9,7 +9,7 @@
   "vars": {
     "SITE_ORIGIN": "https://phandahands.co.za",
     "ADMIN_EMAILS": "phandahands@gmail.com",   // [EDIT] who can open /admin.html (comma-separated)
-    "GOOGLE_CLIENT_ID": "",                     // [EDIT] Google sign-in Client ID
+    "GOOGLE_CLIENT_ID": "918730136075-2l6i9hpg62rfkso46hnb50g93rc7h0fh.apps.googleusercontent.com",                   // [EDIT] Google sign-in Client ID
     "FACEBOOK_APP_ID": ""                       // [EDIT] Facebook App ID
   }
   // Secrets (Cloudflare > Workers & Pages > phandahands > Settings > Variables and Secrets):
