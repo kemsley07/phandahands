@@ -64,6 +64,14 @@ Never put phone numbers, surnames, ID numbers or addresses in workers.json. The 
 
 **Before launch: delete the 3 SAMPLE workers** (they have "sample": true).
 
+## Nannies, elderly carers and quote jobs
+
+- **Care** (/care.html): families send a long-term placement request (nanny or elderly care). Care workers register on /join.html by ticking Nanny or Elderly care; they can upload a police clearance and first aid certificate. On /admin.html the Care tab lists requests (status, carer matched, fee charged, notes), and each worker has a checklist (ID, references, police clearance, first aid, interview). Don't place a carer until their police clearance is checked.
+- **Quote jobs** (/quote.html): clients describe a bigger once-off job (plumber, electrician, carpenter and cupboards, builder, tiler, roofer, appliance repairs) with up to 3 photos. The Quote jobs tab on /admin.html shows the photos and lets you record the tradesperson linked, their call-out fee, their quote, your connection fee and the status.
+- **Individual or business**: workers choose this when they register. Businesses give a business name, optional company registration number and team size.
+- **Fees**: set "care.placementFee" and "quotes.connectionFee" in public/config.js (in rand). While they are null the site says the fee is confirmed in the quote. "quotes.feePaidBy" is "client" or "tradesperson".
+- To list a carer or tradesperson on /workers.html, add them to workers.json with their service ids (nanny, eldercare, plumbing, carpentry...). Optional flags: "verifiedPolice": true, "firstAid": true, "business": true.
+
 ## Booking links
 
 - Rebook a worker: /book.html?worker=WORKER_ID

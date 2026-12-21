@@ -20,7 +20,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
 .nav nav{display:none;width:100%;padding:8px 0 14px}
 .open .nav nav{display:block}
 .nav nav a{display:block;color:#fff;text-decoration:none;padding:10px 0;border-top:1px solid rgba(255,255,255,.15)}
-@media(min-width:860px){.menu{display:none}.nav nav{display:flex;width:auto;padding:0;gap:18px}.nav nav a{border:0;padding:0}}
+@media(min-width:1100px){.menu{display:none}.nav nav{display:flex;width:auto;padding:0;gap:16px}.nav nav a{border:0;padding:0;font-size:.95rem;white-space:nowrap}}
 /* buttons */
 .btn{display:inline-block;background:var(--y);color:var(--ink);font-weight:700;text-decoration:none;border:0;border-radius:10px;padding:12px 18px;font-size:1rem;cursor:pointer;text-align:center}
 .btn:hover{filter:brightness(.95)}
@@ -134,3 +134,11 @@ main.narrow{max-width:560px}
 .bar i{display:block;width:100%;background:var(--g);border-radius:4px 4px 0 0;min-height:2px}
 .bar span{font-size:.7rem;color:var(--mut);margin-top:3px}
 .pane details summary{line-height:1.4}
+/* care and quote jobs */
+.seg .chk{display:flex;gap:8px;align-items:center}
+.seg input{width:auto}
+.photos{list-style:none;padding:0;margin:8px 0}
+.photos li{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+.wrap-tabs{flex-wrap:wrap}
+.wrap-tabs .tab{flex:1 1 auto}
+.req .f{margin-bottom:8px}

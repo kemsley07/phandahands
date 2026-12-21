@@ -98,7 +98,7 @@ export default {
     if (path === "/api/ozow/start" && request.method === "POST") return start(request, env);
     if (path === "/api/ozow/return") return back(request, env);
     if (path === "/api/ozow/notify" && request.method === "POST") return notify(request, env);
-    if (path.startsWith("/api/auth/") || path.startsWith("/api/worker/") || path.startsWith("/api/admin/")) {
+    if (path.startsWith("/api/auth/") || path.startsWith("/api/worker/") || path.startsWith("/api/admin/") || path.startsWith("/api/request")) {
       const res = await handleAccounts(request, env, path);
       if (res) return res;
     }

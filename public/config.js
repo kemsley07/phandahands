@@ -56,8 +56,37 @@ window.PH_CONFIG = {
     { id: "moving", label: "Moving help", price: [150, 50], hours: 4 },
     { id: "painting", label: "Painting", price: [180, 55], hours: 8 },
     { id: "handyman", label: "Handyman", price: [200, 60], hours: 4 },
-    { id: "promoter", label: "Promoter", price: [150, 50], hours: 8, businessOnly: true } // businessOnly: business quote form only
+    { id: "promoter", label: "Promoter", price: [150, 50], hours: 8, businessOnly: true }, // businessOnly: business quote form only
+    // Care work: long-term placements through /care.html. No flat price: each placement is quoted. Extra checks (police clearance, first aid).
+    { id: "nanny", label: "Nanny", care: true },
+    { id: "eldercare", label: "Elderly care", care: true },
+    // Trades: once-off quote jobs through /quote.html. The tradesperson charges a call-out fee, sees the job, then quotes.
+    { id: "plumbing", label: "Plumber", trade: true },
+    { id: "electrical", label: "Electrician", trade: true },
+    { id: "carpentry", label: "Carpenter and cupboards", trade: true },
+    { id: "building", label: "Builder and renovations", trade: true },
+    { id: "tiling", label: "Tiler", trade: true },
+    { id: "roofing", label: "Roofer and waterproofing", trade: true },
+    { id: "appliance", label: "Appliance repairs", trade: true }
   ],
+
+  // Nannies and elderly carers: long-term placements.
+  care: {
+    placementFee: null,                              // [EDIT – waiting for Kemz] once-off fee the family pays when we place a carer, in rand, e.g. 1500. While it is null the site says the fee is confirmed in your quote.
+    arrangements: ["Live-out, full time (Mon-Fri)", "Live-in", "Part time (some days a week)", "After school only", "Nights or weekends"] // [EDIT]
+  },
+
+  // Once-off quote jobs for bigger work: burst pipe, new cupboards, a leaking roof.
+  quotes: {
+    connectionFee: null,                             // [EDIT – waiting for Kemz] PhandaHands fee for passing a job to a tradesperson, in rand. While it is null the site says the fee is confirmed before we pass your job on.
+    feePaidBy: "client",                             // [EDIT] "client" (the person who needs the job done) or "tradesperson"
+    urgency: [                                       // [EDIT]
+      { id: "emergency", label: "Emergency: today if possible" },
+      { id: "week", label: "This week" },
+      { id: "month", label: "In the next month" },
+      { id: "flexible", label: "Flexible, just getting quotes" }
+    ]
+  },
 
   regions: [                                         // [EDIT] launch areas
     { name: "Durban", suburbs: ["Umhlanga", "Durban North", "Morningside", "Berea", "Glenwood", "Westville", "Pinetown", "Hillcrest", "Kloof", "Ballito", "Amanzimtoti"] },

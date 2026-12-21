@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get a plumber, carpenter or builder | PhandaHands</title>
+<meta name="description" content="Burst pipe, new cupboards, leaking roof? Tell PhandaHands about the job and we link you with a vetted local plumber, carpenter or builder who comes out and quotes.">
+<link rel="canonical" href="https://phandahands.co.za/quote.html">
+<meta name="theme-color" content="#1F5C3A">
+<link rel="icon" href="/logo.svg?v=3" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="quote">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Get a tradesperson for a bigger job</h1>
+<p class="muted">Burst pipe, new kitchen cupboards, a leaking roof? The good plumbers and carpenters are usually found by word of mouth. We know them. Tell us about the job and we link you with a vetted local tradesperson.</p>
+<div class="grid three">
+<div class="card step"><h3><b class="n">1</b>Tell us the job</h3><p>Describe what needs doing and add photos if you can. The more detail, the better the quote.</p></div>
+<div class="card step"><h3><b class="n">2</b>We link you</h3><p>We pass your job to a vetted plumber, carpenter, builder or other trade in your area, and give you their call-out fee.</p></div>
+<div class="card step"><h3><b class="n">3</b>They come out and quote</h3><p>The tradesperson sees the job, then gives you a quote. You decide whether to go ahead.</p></div>
+</div>
+<div class="card hl"><b>What it costs</b><p>The tradesperson charges a <b>call-out fee</b> to come and see the job, and then quotes for the work itself. PhandaHands charges a <b>connection fee</b> for finding and vetting them: <span data-fee="quote">we confirm it before we pass your job on</span>.</p></div>
+<h2>Tell us about the job</h2>
+<div id="q-gate"></div>
+<form id="quote" hidden>
+<input type="hidden" name="from_name" value="PhandaHands Website">
+<input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
+<div class="f"><label for="q-trade">Who do you need?</label><select id="q-trade" required></select></div>
+<div class="f"><label for="q-urgency">How soon?</label><select id="q-urgency" required></select></div>
+<div class="f"><label for="q-desc">What needs doing?</label><textarea id="q-desc" maxlength="2000" required placeholder="e.g. Pipe under the kitchen sink burst, water off at the mains. Or: built-in cupboards for 2 bedrooms, about 2.4 m wide each."></textarea></div>
+<div class="f"><label>Photos of the job <span class="req">(optional, up to 3)</span></label>
+<input id="q-photo" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+<p class="small">Only the PhandaHands team and the tradesperson we link you with see them.</p>
+<p class="up-msg" id="q-photo-msg" aria-live="polite"></p>
+<ul id="q-photos" class="photos"></ul></div>
+<div class="f"><label for="q-budget">Rough budget <span class="req">(optional)</span></label><input id="q-budget" maxlength="60" placeholder="e.g. R15,000"></div>
+<div class="f"><label for="q-materials">Materials</label><select id="q-materials"><option>The tradesperson supplies materials (include them in the quote)</option><option>I will buy the materials</option><option>Not sure yet</option></select></div>
+<div class="two-col">
+<div class="f"><label for="q-suburb">Suburb</label><select id="q-suburb" required></select></div>
+<div class="f"><label for="q-address">Street address</label><input id="q-address" autocomplete="street-address" required></div>
+</div>
+<div class="f"><label for="q-when">Best time for them to come and look <span class="req">(optional)</span></label><input id="q-when" maxlength="100" placeholder="e.g. weekdays after 3pm, Saturday morning"></div>
+<div class="f"><label for="q-name">Your name</label><input id="q-name" autocomplete="name" required></div>
+<div class="two-col">
+<div class="f"><label for="q-phone">Phone (WhatsApp)</label><input id="q-phone" type="tel" inputmode="tel" placeholder="082 123 4567" autocomplete="tel" required></div>
+<div class="f"><label for="q-email">Email</label><input id="q-email" type="email" autocomplete="email"></div>
+</div>
+<p class="small">For a gas leak or a live electrical danger, call the emergency services first.</p>
+<p id="q-err" class="err" hidden></p>
+<button class="btn big" type="submit">Send job</button>
+<p class="small">By sending you agree to our <a href="/terms.html">Terms of Use</a>. You agree the price and the work directly with the tradesperson.</p>
+</form>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

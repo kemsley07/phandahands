@@ -107,7 +107,11 @@ async function schema(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS login_fails (email TEXT, at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bookings (id TEXT PRIMARY KEY, user_id TEXT, data TEXT, status TEXT, created_at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS pageviews (day TEXT, path TEXT, views INTEGER, PRIMARY KEY (day, path))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, PRIMARY KEY (day, vid))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, PRIMARY KEY (day, vid))"),
+    // Care placement requests (nanny, elderly care) and quote jobs (plumber, carpenter...). kind = care | quote.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, kind TEXT, user_id TEXT, data TEXT, status TEXT, admin TEXT, created_at INTEGER)"),
+    // The team's checklist for each worker registration (police clearance checked, references phoned...).
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS reg_checks (reg_id TEXT PRIMARY KEY, data TEXT)")
   ]);
   schemaDone = true;
 }
@@ -290,9 +294,13 @@ function sniff(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { mime: "image/jpeg", ext: "jpg" };
   return null;
 }
+/* Worker documents: id (required), cv, police (police clearance, care work), firstaid, cert (trade certificate or proof of work), bizdoc (business registration).
+   Client documents: photo (up to 3 photos of a quote job). */
+const WORKER_KINDS = ["id", "cv", "police", "firstaid", "cert", "bizdoc"];
+const MAX_PHOTOS = 3;
 async function upload(request, env, user) {
   const kind = new URL(request.url).searchParams.get("kind");
-  if (kind !== "id" && kind !== "cv") return json({ ok: false, error: "Unknown document type." }, 400);
+  if (!WORKER_KINDS.includes(kind) && kind !== "photo") return json({ ok: false, error: "Unknown document type." }, 400);
   const len = Number(request.headers.get("content-length") || 0);
   if (len > MAX_FILE + 100000) return json({ ok: false, error: "That file is too big. Please upload a file under 5 MB." }, 413);
   const form = await request.formData().catch(() => null);
@@ -303,10 +311,17 @@ async function upload(request, env, user) {
   const buf = await file.arrayBuffer();
   const type = sniff(new Uint8Array(buf.slice(0, 8)));
   if (!type) return json({ ok: false, error: "Please upload a PDF, JPG or PNG file." }, 415);
-  // Replace this person's earlier upload of the same kind that isn't part of a sent registration yet.
-  const old = await env.DB.prepare("SELECT id FROM uploads WHERE user_id = ? AND kind = ? AND registration_id IS NULL").bind(user.id, kind).all();
-  for (const o of old.results || []) { await env.FILES.delete("doc:" + o.id); }
-  await env.DB.prepare("DELETE FROM uploads WHERE user_id = ? AND kind = ? AND registration_id IS NULL").bind(user.id, kind).run();
+  if (kind === "photo" && type.ext === "pdf") return json({ ok: false, error: "Please add a photo (JPG or PNG)." }, 415);
+  if (kind === "photo") {
+    // Job photos add up (max 3) until the quote request is sent.
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = ? AND kind = 'photo' AND registration_id IS NULL").bind(user.id).first();
+    if (n && n.n >= MAX_PHOTOS) return json({ ok: false, error: "You can add up to " + MAX_PHOTOS + " photos." }, 400);
+  } else {
+    // Replace this person's earlier upload of the same kind that isn't part of a sent registration yet.
+    const old = await env.DB.prepare("SELECT id FROM uploads WHERE user_id = ? AND kind = ? AND registration_id IS NULL").bind(user.id, kind).all();
+    for (const o of old.results || []) { await env.FILES.delete("doc:" + o.id); }
+    await env.DB.prepare("DELETE FROM uploads WHERE user_id = ? AND kind = ? AND registration_id IS NULL").bind(user.id, kind).run();
+  }
   const id = randomId(18);
   const name = str(file.name, 120).replace(/[^\w .()-]/g, "_") || kind + "." + type.ext;
   await env.FILES.put("doc:" + id, buf, { metadata: { mime: type.mime, user: user.id, kind } });
@@ -318,31 +333,33 @@ async function upload(request, env, user) {
 /* ---------- worker registration ---------- */
 async function register(request, env, user) {
   const b = await readJson(request); if (!b || typeof b.fields !== "object") return json({ ok: false, error: "Bad request" }, 400);
-  const pending = await env.DB.prepare("SELECT id, kind FROM uploads WHERE user_id = ? AND registration_id IS NULL").bind(user.id).all();
+  const pending = await env.DB.prepare("SELECT id, kind FROM uploads WHERE user_id = ? AND registration_id IS NULL AND kind != 'photo'").bind(user.id).all();
   const docs = pending.results || [];
   if (!docs.some((d) => d.kind === "id")) return json({ ok: false, error: "Please upload a copy of your ID first." }, 400);
   const fields = {};
   Object.keys(b.fields).slice(0, 40).forEach((k) => { fields[str(k, 80)] = str(b.fields[k], 2000); });
   const id = "W-" + randomId(6).toUpperCase().replace(/[-_]/g, "X");
   await env.DB.prepare("INSERT INTO registrations (id, user_id, data, status, created_at) VALUES (?, ?, ?, 'new', ?)").bind(id, user.id, JSON.stringify(fields), Date.now()).run();
-  await env.DB.prepare("UPDATE uploads SET registration_id = ? WHERE user_id = ? AND registration_id IS NULL").bind(id, user.id).run();
-  return json({ ok: true, id, cv: docs.some((d) => d.kind === "cv") });
+  await env.DB.prepare("UPDATE uploads SET registration_id = ? WHERE user_id = ? AND registration_id IS NULL AND kind != 'photo'").bind(id, user.id).run();
+  return json({ ok: true, id, kinds: [...new Set(docs.map((d) => d.kind))], cv: docs.some((d) => d.kind === "cv") });
 }
 async function myRegistration(env, user) {
   const r = await env.DB.prepare("SELECT id, status, created_at FROM registrations WHERE user_id = ? ORDER BY created_at DESC LIMIT 1").bind(user.id).first();
-  const ups = await env.DB.prepare("SELECT id, kind, filename, size, registration_id FROM uploads WHERE user_id = ? ORDER BY created_at DESC").bind(user.id).all();
+  const ups = await env.DB.prepare("SELECT id, kind, filename, size, registration_id FROM uploads WHERE user_id = ? AND kind != 'photo' ORDER BY created_at DESC").bind(user.id).all();
   return json({ ok: true, registration: r || null, uploads: (ups.results || []).map((u) => ({ id: u.id, kind: u.kind, name: u.filename, size: u.size, sent: !!u.registration_id })) });
 }
 
 /* ---------- admin ---------- */
 async function adminRegistrations(env) {
   const regs = await env.DB.prepare("SELECT r.id, r.data, r.status, r.created_at, u.name, u.email FROM registrations r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 500").all();
-  const ups = await env.DB.prepare("SELECT id, kind, filename, mime, size, registration_id FROM uploads WHERE registration_id IS NOT NULL").all();
-  const byReg = {};
+  const ups = await env.DB.prepare("SELECT id, kind, filename, mime, size, registration_id FROM uploads WHERE registration_id IS NOT NULL AND kind != 'photo'").all();
+  const chk = await env.DB.prepare("SELECT reg_id, data FROM reg_checks").all();
+  const byReg = {}, checks = {};
   (ups.results || []).forEach((u) => { (byReg[u.registration_id] = byReg[u.registration_id] || []).push({ id: u.id, kind: u.kind, name: u.filename, mime: u.mime, size: u.size }); });
+  (chk.results || []).forEach((c) => { try { checks[c.reg_id] = JSON.parse(c.data || "{}"); } catch (e) {} });
   return json({ ok: true, registrations: (regs.results || []).map((r) => ({
     id: r.id, status: r.status, created_at: r.created_at, account: { name: r.name, email: r.email },
-    fields: JSON.parse(r.data || "{}"), docs: byReg[r.id] || []
+    fields: JSON.parse(r.data || "{}"), docs: byReg[r.id] || [], checks: checks[r.id] || {}
   })) });
 }
 async function adminStatus(request, env) {
@@ -394,6 +411,82 @@ async function saveBooking(request, env, user) {
   return json({ ok: true, id });
 }
 
+/* ---------- care placements and quote jobs ---------- */
+function cleanFields(obj) {
+  const fields = {};
+  Object.keys(obj || {}).slice(0, 40).forEach((k) => { fields[str(k, 80)] = str(obj[k], 3000); });
+  return fields;
+}
+async function saveRequest(request, env, user) {
+  const b = await readJson(request);
+  const kind = b && (b.kind === "care" || b.kind === "quote") ? b.kind : "";
+  if (!kind || typeof b.fields !== "object") return json({ ok: false, error: "Bad request" }, 400);
+  const fields = cleanFields(b.fields);
+  const id = (kind === "care" ? "CR-" : "QJ-") + randomId(6).toUpperCase().replace(/[-_]/g, "X");
+  await env.DB.prepare("INSERT INTO requests (id, kind, user_id, data, status, admin, created_at) VALUES (?, ?, ?, ?, 'new', '{}', ?)")
+    .bind(id, kind, user.id, JSON.stringify(fields), Date.now()).run();
+  let photos = 0;
+  if (kind === "quote") {
+    const r = await env.DB.prepare("UPDATE uploads SET registration_id = ? WHERE user_id = ? AND kind = 'photo' AND registration_id IS NULL").bind(id, user.id).run();
+    photos = (r.meta && r.meta.changes) || 0;
+  }
+  return json({ ok: true, id, photos });
+}
+async function myPhotos(env, user) {
+  const ups = await env.DB.prepare("SELECT id, filename, size FROM uploads WHERE user_id = ? AND kind = 'photo' AND registration_id IS NULL ORDER BY created_at").bind(user.id).all();
+  return json({ ok: true, photos: (ups.results || []).map((u) => ({ id: u.id, name: u.filename, size: u.size })) });
+}
+async function removePhoto(request, env, user) {
+  const b = await readJson(request);
+  const id = str(b && b.id, 40);
+  const row = await env.DB.prepare("SELECT id FROM uploads WHERE id = ? AND user_id = ? AND kind = 'photo' AND registration_id IS NULL").bind(id, user.id).first();
+  if (!row) return json({ ok: false, error: "Not found" }, 404);
+  await env.FILES.delete("doc:" + id);
+  await env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(id).run();
+  return json({ ok: true });
+}
+async function myRequests(env, user) {
+  const r = await env.DB.prepare("SELECT id, kind, data, status, created_at FROM requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 20").bind(user.id).all();
+  return json({ ok: true, requests: (r.results || []).map((x) => {
+    const f = JSON.parse(x.data || "{}");
+    return { id: x.id, kind: x.kind, status: x.status, created_at: x.created_at, what: f["Care needed"] || f["Trade"] || "" };
+  }) });
+}
+const REQ_STATUS = {
+  care: ["new", "matching", "interview", "placed", "cancelled"],
+  quote: ["new", "sent", "callout", "quoted", "won", "lost", "cancelled"]
+};
+async function adminRequests(env) {
+  const r = await env.DB.prepare("SELECT q.id, q.kind, q.data, q.status, q.admin, q.created_at, u.name, u.email FROM requests q LEFT JOIN users u ON u.id = q.user_id ORDER BY q.created_at DESC LIMIT 300").all();
+  const ph = await env.DB.prepare("SELECT id, registration_id FROM uploads WHERE kind = 'photo' AND registration_id IS NOT NULL").all();
+  const photos = {};
+  (ph.results || []).forEach((p) => { (photos[p.registration_id] = photos[p.registration_id] || []).push(p.id); });
+  return json({ ok: true, requests: (r.results || []).map((x) => ({
+    id: x.id, kind: x.kind, status: x.status, created_at: x.created_at, account: { name: x.name, email: x.email },
+    fields: JSON.parse(x.data || "{}"), admin: JSON.parse(x.admin || "{}"), photos: photos[x.id] || []
+  })) });
+}
+async function adminRequestUpdate(request, env) {
+  const b = await readJson(request);
+  if (!b || !b.id) return json({ ok: false, error: "Bad request" }, 400);
+  const row = await env.DB.prepare("SELECT kind, admin FROM requests WHERE id = ?").bind(str(b.id, 40)).first();
+  if (!row) return json({ ok: false, error: "Not found" }, 404);
+  const admin = JSON.parse(row.admin || "{}");
+  ["linked", "callout", "quote", "fee", "note"].forEach((k) => { if (k in b) admin[k] = str(b[k], 500); });
+  let status = null;
+  if (b.status) { if (!REQ_STATUS[row.kind].includes(b.status)) return json({ ok: false, error: "Bad status" }, 400); status = b.status; }
+  await env.DB.prepare("UPDATE requests SET admin = ?, status = COALESCE(?, status) WHERE id = ?").bind(JSON.stringify(admin), status, str(b.id, 40)).run();
+  return json({ ok: true });
+}
+const CHECK_KEYS = ["id", "refs", "police", "firstaid", "interview", "trade", "business"];
+async function adminChecks(request, env) {
+  const b = await readJson(request);
+  if (!b || !b.id || typeof b.checks !== "object") return json({ ok: false, error: "Bad request" }, 400);
+  const c = {}; CHECK_KEYS.forEach((k) => { if (b.checks[k]) c[k] = true; });
+  await env.DB.prepare("INSERT INTO reg_checks (reg_id, data) VALUES (?, ?) ON CONFLICT(reg_id) DO UPDATE SET data = excluded.data").bind(str(b.id, 40), JSON.stringify(c)).run();
+  return json({ ok: true });
+}
+
 /* ---------- owner dashboard summary ---------- */
 async function adminSummary(env) {
   const d7 = today(6), d30 = today(29), d14 = today(13), wk = Date.now() - 7 * 864e5;
@@ -411,19 +504,22 @@ async function adminSummary(env) {
     q("SELECT day, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY day", d14),
     q("SELECT path, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY path ORDER BY n DESC LIMIT 10", d7),
     q("SELECT b.id, b.data, b.status, b.created_at, u.email, u.name FROM bookings b LEFT JOIN users u ON u.id = b.user_id ORDER BY b.created_at DESC LIMIT 100"),
-    q("SELECT u.id, u.name, u.email, u.role, u.created_at, u.google_id IS NOT NULL AS g, u.facebook_id IS NOT NULL AS f, (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id) AS bookings, (SELECT COUNT(*) FROM registrations r WHERE r.user_id = u.id) AS regs FROM users u ORDER BY u.created_at DESC LIMIT 200")
+    q("SELECT u.id, u.name, u.email, u.role, u.created_at, u.google_id IS NOT NULL AS g, u.facebook_id IS NOT NULL AS f, (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id) AS bookings, (SELECT COUNT(*) FROM registrations r WHERE r.user_id = u.id) AS regs, (SELECT COUNT(*) FROM requests x WHERE x.user_id = u.id) AS reqs FROM users u ORDER BY u.created_at DESC LIMIT 200"),
+    q("SELECT kind, COUNT(*) AS n, SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS fresh FROM requests GROUP BY kind")
   ]);
   const rows = (i) => r[i].results || [];
   const one = (i) => (rows(i)[0] || {}).n || 0;
+  const reqs = { care: { n: 0, fresh: 0 }, quote: { n: 0, fresh: 0 } };
+  rows(13).forEach((x) => { if (reqs[x.kind]) reqs[x.kind] = { n: x.n || 0, fresh: x.fresh || 0 }; });
   const byKey = (i, k) => { const o = {}; rows(i).forEach((x) => { o[x[k] || "client"] = x.n; }); return o; };
   const days = []; for (let i = 13; i >= 0; i--) days.push(today(i));
   const vMap = {}, pMap = {}; rows(8).forEach((x) => { vMap[x.day] = x.n; }); rows(9).forEach((x) => { pMap[x.day] = x.n; });
   return json({ ok: true,
-    totals: { visitorsToday: one(0), visitors7: one(1), visitors30: one(2), views7: one(3), users: byKey(4, "role"), registrations: byKey(5, "status"), bookings: one(6), bookings7: one(7) },
+    totals: { visitorsToday: one(0), visitors7: one(1), visitors30: one(2), views7: one(3), users: byKey(4, "role"), registrations: byKey(5, "status"), bookings: one(6), bookings7: one(7), requests: reqs },
     daily: days.map((d) => ({ day: d, visitors: vMap[d] || 0, views: pMap[d] || 0 })),
     topPages: rows(10),
     bookings: rows(11).map((b) => ({ id: b.id, status: b.status, created_at: b.created_at, account: { name: b.name, email: b.email }, fields: JSON.parse(b.data || "{}") })),
-    accounts: rows(12).map((u) => ({ name: u.name, email: u.email, role: u.role, created_at: u.created_at, via: u.g ? "Google" : u.f ? "Facebook" : "Email", bookings: u.bookings, registered: u.regs > 0 }))
+    accounts: rows(12).map((u) => ({ name: u.name, email: u.email, role: u.role, created_at: u.created_at, via: u.g ? "Google" : u.f ? "Facebook" : "Email", bookings: u.bookings, requests: u.reqs, registered: u.regs > 0 }))
   });
 }
 async function adminBookingStatus(request, env) {
@@ -458,6 +554,10 @@ export async function handleAccounts(request, env, path) {
   if (path === "/api/worker/register" && request.method === "POST") return register(request, env, user);
   if (path === "/api/worker/me") return myRegistration(env, user);
   if (path === "/api/worker/booking" && request.method === "POST") return saveBooking(request, env, user);
+  if (path === "/api/request" && request.method === "POST") return saveRequest(request, env, user);
+  if (path === "/api/request/mine") return myRequests(env, user);
+  if (path === "/api/request/photos") return myPhotos(env, user);
+  if (path === "/api/request/photo-remove" && request.method === "POST") return removePhoto(request, env, user);
 
   if (path.startsWith("/api/admin/")) {
     if (!isAdmin(env, user)) return json({ ok: false, error: "Admins only." }, 403);
@@ -465,6 +565,9 @@ export async function handleAccounts(request, env, path) {
     if (path === "/api/admin/status" && request.method === "POST") return adminStatus(request, env);
     if (path === "/api/admin/summary") return adminSummary(env);
     if (path === "/api/admin/booking-status" && request.method === "POST") return adminBookingStatus(request, env);
+    if (path === "/api/admin/requests") return adminRequests(env);
+    if (path === "/api/admin/request" && request.method === "POST") return adminRequestUpdate(request, env);
+    if (path === "/api/admin/checks" && request.method === "POST") return adminChecks(request, env);
     const m = path.match(/^\/api\/admin\/file\/([\w-]{10,40})$/);
     if (m) return adminFile(env, m[1]);
   }

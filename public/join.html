@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Become a worker | PhandaHands</title>
-<meta name="description" content="Cleaners, painters, gardeners, handymen and promoters in KZN: join PhandaHands free, get fixed fair pay and more clients.">
+<meta name="description" content="Cleaners, nannies, carers, plumbers, carpenters and other trades in KZN: join PhandaHands free as an individual or a business and get more clients.">
 <link rel="canonical" href="https://phandahands.co.za/join.html">
 <meta name="theme-color" content="#1F5C3A">
 <link rel="icon" href="/logo.svg?v=3" type="image/svg+xml">
@@ -21,18 +21,53 @@
 <div class="card"><h3>Get more clients</h3><p>We bring you bookings from homes and businesses near you.</p></div>
 <div class="card"><h3>Top workers get more bookings</h3><p>Good reviews and completed PhandaHands jobs push you up the list. Want extra visibility? A <a href="/pricing.html">Featured listing</a> is optional.</p></div>
 </div>
+<div class="grid two">
+<div class="card"><h3>Nannies and elderly carers</h3><p>Long-term placements with families. Because you look after children or older people, we also ask for a police clearance certificate and check your care references more closely.</p></div>
+<div class="card"><h3>Plumbers, carpenters and other trades</h3><p>Join as a one-person operation or as a business. We send you once-off jobs in your area, like burst pipes or new cupboards. You charge your call-out fee, see the job, then give the client your quote.</p></div>
+</div>
 <div class="card hl"><h3>Bring your own clients</h3><p>Already have clients? Invite them to book you through PhandaHands. Their first service fee is free, and every job counts toward your reviews and ranking. You also get <span data-c="referral.workerCredit" data-fmt="r">R50</span> credit toward a Featured listing for each new client you bring.</p></div>
 <h2>Register</h2>
 <div id="j-gate"></div>
 <form id="join" hidden>
 <input type="hidden" name="from_name" value="PhandaHands Website">
 <input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
-<div class="f"><label for="j-name">Full name</label><input id="j-name" autocomplete="name" required></div>
+<div class="f"><label>I am joining as</label><div class="checks seg" id="j-type">
+<label class="chk"><input type="radio" name="wtype" value="individual" checked> An individual</label>
+<label class="chk"><input type="radio" name="wtype" value="business"> A business (a company or a team)</label>
+</div></div>
+<div id="j-biz" hidden>
+<div class="f"><label for="j-bname">Business name</label><input id="j-bname" autocomplete="organization" maxlength="120"></div>
+<div class="two-col">
+<div class="f"><label for="j-breg">Company registration number <span class="req">(optional)</span></label><input id="j-breg" maxlength="40" placeholder="e.g. 2019/123456/07"></div>
+<div class="f"><label for="j-bteam">People in your team</label><input id="j-bteam" type="number" min="1" inputmode="numeric" value="2"></div>
+</div>
+<div class="f"><label for="j-blink">Website or Facebook page <span class="req">(optional)</span></label><input id="j-blink" maxlength="200"></div>
+<p class="small">Fill in the rest of the form with your own details as the owner or contact person.</p>
+</div>
+<div class="f"><label for="j-name" id="j-name-l">Full name</label><input id="j-name" autocomplete="name" required></div>
 <div class="f"><label for="j-id">SA ID number</label><input id="j-id" inputmode="numeric" minlength="13" maxlength="13" pattern="[0-9]{13}" title="13-digit ID number" required></div>
 <div class="f"><label for="j-phone">WhatsApp number</label><input id="j-phone" type="tel" inputmode="tel" required></div>
 <div class="f"><label for="j-area">Where do you live?</label><select id="j-area" required></select></div>
 <div class="f"><label>Areas you can travel to</label><div id="j-travel" class="checks"></div></div>
-<div class="f"><label>Services you offer</label><div id="j-services" class="checks"></div></div>
+<div class="f"><label>Services you offer</label>
+<p class="small"><b>Everyday work</b></p><div id="j-services" class="checks"></div>
+<p class="small"><b>Care work</b> (long-term, extra checks)</p><div id="j-care" class="checks"></div>
+<p class="small"><b>Trades</b> (once-off quote jobs)</p><div id="j-trades" class="checks"></div></div>
+<div id="j-care-f" class="card guarantee" hidden>
+<h3>Care work details</h3>
+<div class="f"><label for="j-carewho">Who have you looked after?</label><input id="j-carewho" maxlength="200" placeholder="e.g. babies and toddlers, school children, an elderly lady with dementia"></div>
+<div class="two-col">
+<div class="f"><label for="j-careyrs">Years of care experience</label><input id="j-careyrs" type="number" min="0" inputmode="numeric"></div>
+<div class="f"><label for="j-livein">Can you live in?</label><select id="j-livein"><option>No, live-out only</option><option>Yes, live-in is fine</option><option>Either</option></select></div>
+</div>
+<div class="f"><label for="j-firstaid">First aid training</label><select id="j-firstaid"><option>No</option><option>Yes, certificate still valid</option><option>Yes, but it has expired</option></select></div>
+<p class="small">One of your two references below must be a family you have looked after children or an older person for.</p>
+</div>
+<div id="j-trade-f" class="card guarantee" hidden>
+<h3>Trade details</h3>
+<div class="f"><label for="j-callout">Your usual call-out fee</label><input id="j-callout" maxlength="60" placeholder="e.g. R350, or free within 20 km"></div>
+<div class="f"><label for="j-quals">Qualifications or registrations <span class="req">(optional)</span></label><input id="j-quals" maxlength="200" placeholder="e.g. PIRB registered plumber, trade test, wireman's licence"></div>
+</div>
 <div class="f"><label for="j-exp">Years of experience</label><input id="j-exp" type="number" min="0" inputmode="numeric" required></div>
 <p id="j-hint" class="small"></p>
 <div class="f"><label>Days available</label><div id="j-days" class="checks"></div></div>
@@ -50,7 +85,12 @@
 <p class="small">PDF, JPG or PNG, up to 5 MB each. A clear phone photo is fine. Only the PhandaHands team can see your documents.</p>
 <div class="f upload" data-kind="id"><label for="j-idfile">Copy of your ID <span class="req">(required)</span></label><input id="j-idfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
 <div class="f upload" data-kind="cv"><label for="j-cvfile">Your CV <span class="small">(optional, only if you have one)</span></label><input id="j-cvfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
+<div class="f upload care-only" data-kind="police" hidden><label for="j-policefile">Police clearance certificate <span class="req">(needed before we place you in a care job)</span></label><input id="j-policefile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="small">You get it from SAPS at your nearest police station. If you have applied and are still waiting, you can register now and send it later.</p><p class="up-msg" aria-live="polite"></p></div>
+<div class="f upload care-only" data-kind="firstaid" hidden><label for="j-fafile">First aid certificate <span class="req">(optional)</span></label><input id="j-fafile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
+<div class="f upload trade-only" data-kind="cert" hidden><label for="j-certfile">Trade certificate or photos of your past work <span class="req">(optional)</span></label><input id="j-certfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
+<div class="f upload biz-only" data-kind="bizdoc" hidden><label for="j-bizfile">Company registration document <span class="req">(optional)</span></label><input id="j-bizfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
 <label class="chk"><input type="checkbox" required> I agree that PhandaHands may check my ID and contact my references, and keep this information as set out in the <a href="/privacy.html">Privacy Policy</a> (POPIA).</label>
+<label class="chk care-only" hidden><input type="checkbox" id="j-careconsent"> For care work: I agree that PhandaHands may check my police clearance certificate and share with a family that it has been checked.</label>
 <label class="chk"><input type="checkbox" required> I have read and agree to the <a href="/worker-terms.html">Worker Terms</a>.</label>
 <p id="j-err" class="err" hidden></p>
 <button class="btn big" type="submit">Send registration</button>

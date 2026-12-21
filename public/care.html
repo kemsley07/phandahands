@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nannies and elderly carers | PhandaHands</title>
+<meta name="description" content="Find a vetted nanny or elderly carer in Durban, Pietermaritzburg and the South Coast. Long-term placements, police clearance and care references checked.">
+<link rel="canonical" href="https://phandahands.co.za/care.html">
+<meta name="theme-color" content="#1F5C3A">
+<link rel="icon" href="/logo.svg?v=3" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="care">
+<header id="hdr"></header>
+<main class="wrap">
+<h1>Nannies and elderly carers</h1>
+<p class="muted">A long-term carer for your children or for an older family member, live-in or live-out. Tell us what you need and we match you with a carer who has passed our deeper checks.</p>
+<div class="grid two">
+<div class="card guarantee"><h3>Deeper checks for care work</h3><ul><li><b>ID checked</b> like every PhandaHands worker.</li><li><b>Police clearance certificate</b> checked before any placement.</li><li><b>Care references phoned</b>: at least one family they looked after.</li><li><b>First aid</b> certificate checked where they have one.</li><li><b>Interview</b> with the PhandaHands team before we send them to you.</li></ul></div>
+<div class="card"><h3>How a placement works</h3><ol><li>Send your request below.</li><li>We match you with carers who suit your hours, area and needs, usually within a few days.</li><li>You meet or interview them, then choose.</li><li>You agree the pay and start date. Your <span data-fee="care">placement fee is confirmed in your quote</span>.</li></ol></div>
+</div>
+<h2>Request a carer</h2>
+<div id="c-gate"></div>
+<form id="care" hidden>
+<input type="hidden" name="from_name" value="PhandaHands Website">
+<input type="checkbox" name="botcheck" class="hidden" style="display:none" tabindex="-1" autocomplete="off">
+<div id="c-worker"></div>
+<div class="f"><label>Who needs care?</label><div class="checks seg">
+<label class="chk"><input type="radio" name="ctype" value="nanny" checked> My children (nanny)</label>
+<label class="chk"><input type="radio" name="ctype" value="eldercare"> An older family member (elderly care)</label>
+</div></div>
+<div id="c-kids">
+<div class="two-col">
+<div class="f"><label for="c-nkids">How many children?</label><input id="c-nkids" type="number" min="1" value="1" inputmode="numeric"></div>
+<div class="f"><label for="c-ages">Their ages</label><input id="c-ages" maxlength="80" placeholder="e.g. 8 months and 4 years"></div>
+</div>
+<div class="f"><label>The nanny should also</label><div id="c-kidtasks" class="checks"></div></div>
+</div>
+<div id="c-elder" hidden>
+<div class="two-col">
+<div class="f"><label for="c-eage">Their age</label><input id="c-eage" type="number" min="40" inputmode="numeric"></div>
+<div class="f"><label for="c-mobility">Mobility</label><select id="c-mobility"><option>Walks on their own</option><option>Uses a walker or stick</option><option>Uses a wheelchair</option><option>Mostly in bed</option></select></div>
+</div>
+<div class="f"><label>The carer should help with</label><div id="c-eldtasks" class="checks"></div></div>
+<div class="f"><label for="c-health">Health needs <span class="req">(optional)</span></label><input id="c-health" maxlength="200" placeholder="e.g. dementia, diabetes, after a fall. Only what the carer needs to know."></div>
+</div>
+<div class="f"><label for="c-arr">What arrangement?</label><select id="c-arr" required></select></div>
+<div class="f"><label>Which days?</label><div id="c-days" class="checks"></div></div>
+<div class="two-col">
+<div class="f"><label for="c-hours">Hours</label><input id="c-hours" maxlength="60" placeholder="e.g. 7am to 5pm" required></div>
+<div class="f"><label for="c-start">Start date</label><input id="c-start" type="date" required></div>
+</div>
+<div class="f"><label for="c-length">How long do you need them?</label><select id="c-length"><option>Ongoing, no end date</option><option>6 months or more</option><option>1 to 6 months</option><option>Less than a month</option></select></div>
+<div class="two-col">
+<div class="f"><label for="c-suburb">Suburb</label><select id="c-suburb" required></select></div>
+<div class="f"><label for="c-lang">Language preferred <span class="req">(optional)</span></label><select id="c-lang"></select></div>
+</div>
+<div class="f"><label>Must have</label><div class="checks">
+<label class="chk"><input type="checkbox" name="musts" value="Driver's licence"> Driver's licence</label>
+<label class="chk"><input type="checkbox" name="musts" value="Own transport"> Own transport</label>
+<label class="chk"><input type="checkbox" name="musts" value="First aid certificate"> First aid certificate</label>
+<label class="chk"><input type="checkbox" name="musts" value="Comfortable with pets"> Comfortable with pets</label>
+<label class="chk"><input type="checkbox" name="musts" value="Non-smoker"> Non-smoker</label>
+</div></div>
+<div class="f"><label for="c-budget">Monthly pay you have in mind <span class="req">(optional)</span></label><input id="c-budget" maxlength="60" placeholder="e.g. R5,000 a month"></div>
+<div class="f"><label for="c-notes">Anything else we should know? <span class="req">(optional)</span></label><textarea id="c-notes" maxlength="1500"></textarea></div>
+<div class="f"><label for="c-name">Your name</label><input id="c-name" autocomplete="name" required></div>
+<div class="two-col">
+<div class="f"><label for="c-phone">Phone (WhatsApp)</label><input id="c-phone" type="tel" inputmode="tel" placeholder="082 123 4567" autocomplete="tel" required></div>
+<div class="f"><label for="c-email">Email</label><input id="c-email" type="email" autocomplete="email"></div>
+</div>
+<div class="card" id="c-fee"></div>
+<p id="c-err" class="err" hidden></p>
+<button class="btn big" type="submit">Send care request</button>
+<p class="small">By sending you agree to our <a href="/terms.html">Terms of Use</a>. We only share what a carer needs to know about your family.</p>
+</form>
+</main>
+<footer id="ftr"></footer>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
