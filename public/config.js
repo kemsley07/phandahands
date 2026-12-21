@@ -57,10 +57,9 @@ window.PH_CONFIG = {
     { id: "painting", label: "Painting", price: [180, 55], hours: 8 },
     { id: "handyman", label: "Handyman", price: [200, 60], hours: 4 },
     { id: "promoter", label: "Promoter", price: [150, 50], hours: 8, businessOnly: true }, // businessOnly: business quote form only
-    // Long-term placements through /care.html (fees in "care" below). Extra checks: police clearance, and first aid for carers.
+    // Long-term placements through /care.html (fees in "care" below). Extra checks: police clearance, and first aid for nannies.
     { id: "housekeeper", label: "Full-time housekeeper", care: true },
     { id: "nanny", label: "Nanny", care: true, carer: true },
-    { id: "eldercare", label: "Elderly care", care: true, carer: true },
     // Trades: once-off quote jobs through /quote.html. The tradesperson charges a call-out fee, sees the job, then quotes.
     { id: "plumbing", label: "Plumber", trade: true },
     { id: "electrical", label: "Electrician", trade: true },
@@ -71,15 +70,15 @@ window.PH_CONFIG = {
     { id: "appliance", label: "Appliance repairs", trade: true }
   ],
 
-  // Long-term placements: housekeepers, nannies and elderly carers (works like SweepSouth Placements).
+  // Long-term placements: housekeepers and nannies (works like SweepSouth Placements). Elderly care is left out.
   // Step 1: the family pays the initiation fee to start. Step 2, once they choose a candidate:
   //   private placement: a once-off placement fee per role, then the family employs the candidate directly (off PhandaHands), or
   //   subscription: R99 a month, the family sets a daily rate (at least the minimum), 100% of it goes to the candidate, paid through PhandaHands.
   care: {
     initiationFee: 399,                              // [EDIT] non-refundable, starts the search and vetting
-    placementFees: { housekeeper: 1249, nanny: 2249, eldercare: 2249 }, // [EDIT] private placement fee per role
+    placementFees: { housekeeper: 1249, nanny: 2249 }, // [EDIT] private placement fee per role
     subscriptionMonthly: 99,                         // [EDIT] subscription fee per month
-    minDailyRate: { housekeeper: 300, nanny: 400 },  // [EDIT] lowest daily rate a family can set on subscription (add eldercare here to set one)
+    minDailyRate: { housekeeper: 300, nanny: 400 },  // [EDIT] lowest daily rate a family can set on subscription
     replacementDays: 90,                             // [EDIT] private placement: one free replacement round if the candidate leaves within this many days
     replacementInterviews: 5,                        // [EDIT] interviews in that replacement round
     replacementNoticeDays: 7,                        // [EDIT] family must ask within this many days of the candidate leaving

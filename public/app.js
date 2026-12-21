@@ -15,7 +15,7 @@
   function qs(k) { return new URLSearchParams(location.search).get(k); }
   function svc(id) { return (C.services || []).filter(function (x) { return x.id === id; })[0]; }
   function svcLabel(id) { var s = svc(id); return s ? s.label : id; }
-  /* Flat-priced day/week work. Care (nanny, elderly care) and trades (plumber, carpenter...) are quoted, not booked by the hour. */
+  /* Flat-priced day/week work. Placements (nanny, housekeeper) and trades (plumber, carpenter...) are quoted, not booked by the hour. */
   function bookable(s) { return s && !s.care && !s.trade && s.price; }
   function careSvcs() { return (C.services || []).filter(function (s) { return s.care; }); }
   function tradeSvcs() { return (C.services || []).filter(function (s) { return s.trade; }); }
@@ -23,7 +23,7 @@
   /* Quote jobs: PhandaHands adds feePct % to the call-out fee and to the final quote. */
   function quoteFee(amount) { return Math.round((parseFloat(String(amount || "").replace(/[^0-9.]/g, "")) || 0) * (QT.feePct || 0)) / 100; }
   function Rc(n) { return "R" + n.toLocaleString("en-ZA", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
-  var CARE_LABEL = { housekeeper: "Full-time housekeeper", nanny: "Nanny", eldercare: "Elderly carer" };
+  var CARE_LABEL = { housekeeper: "Full-time housekeeper", nanny: "Nanny" };
   function dur(id) { return (C.durations || []).filter(function (x) { return x.id === id; })[0]; }
   var P = C.pricing || {};
   /* Flat PhandaHands price for one visit (like SweepSouth): base + perHour x hours, plus weekend extra. */
@@ -259,15 +259,15 @@
             ' <span class="small">' + esc(dt(x.created_at)) + " &middot; " + esc((stl.filter(function (o) { return o.v === x.status; })[0] || {}).l || x.status) + (ad.linked ? " &middot; " + esc(ad.linked) : "") + "</span></summary>" +
             '<p class="small">Ref ' + esc(x.id) + " &middot; account " + esc(x.account.email || "-") + "</p>" + (photos ? '<div class="row">' + photos + "</div>" : "") +
             '<div class="f"><label>Status</label><select data-k="status">' + opts(stl, x.status) + "</select></div>" +
-            inp("linked", care ? "Carer matched" : "Tradesperson linked", care ? "Name and worker ref" : "Name or business") +
+            inp("linked", care ? "Candidate matched" : "Tradesperson linked", care ? "Name and worker ref" : "Name or business") +
             (care ? "" : inp("callout", "Their call-out fee", "e.g. R350") + inp("quote", "Their quote for the job", "e.g. R12,500")) +
             (care ? '<div class="f"><label>Placed as</label><select data-k="model">' + opts([{ v: "", l: "Not decided" }, { v: "subscription", l: "Subscription (" + Rc(CARE.subscriptionMonthly || 0) + " a month)" }, { v: "private", l: "Private placement (once-off fee)" }], ad.model || "") + "</select></div>" +
-              '<p class="small">Fees for this role: initiation ' + Rc(CARE.initiationFee || 0) + ", private placement " + Rc(((CARE.placementFees || {})[{ "Full-time housekeeper": "housekeeper", "Nanny": "nanny", "Elderly carer": "eldercare" }[f["Care needed"]]]) || 0) + ", subscription " + Rc(CARE.subscriptionMonthly || 0) + " a month.</p>"
+              '<p class="small">Fees for this role: initiation ' + Rc(CARE.initiationFee || 0) + ", private placement " + Rc(((CARE.placementFees || {})[{ "Full-time housekeeper": "housekeeper", "Nanny": "nanny" }[f["Care needed"]]]) || 0) + ", subscription " + Rc(CARE.subscriptionMonthly || 0) + " a month.</p>"
               : '<p class="small qfee">PhandaHands ' + (QT.feePct || 0) + "%: " + Rc(quoteFee(ad.callout)) + " on the call-out, " + Rc(quoteFee(ad.quote)) + " on the quote, <b>" + Rc(quoteFee(ad.callout) + quoteFee(ad.quote)) + " in total</b>, added to the client&#39;s bill.</p>") +
             inp("fee", care ? "Fees paid so far" : "Fee collected so far", "e.g. R399") + inp("note", "Notes", "") +
             '<p><button type="button" class="btn small save-req">Save</button> <span class="small saved" hidden>Saved</span></p>' + fieldsTable(f) + "</details>";
         };
-        html += '<div class="pane" data-pane="n" hidden>' + (CAREQ.length ? CAREQ.map(reqCard).join("") : "<p>No care requests yet. Families send them from the Nannies and carers page.</p>") + "</div>";
+        html += '<div class="pane" data-pane="n" hidden>' + (CAREQ.length ? CAREQ.map(reqCard).join("") : "<p>No placement requests yet. Families send them from the Nannies and housekeepers page.</p>") + "</div>";
         html += '<div class="pane" data-pane="q" hidden>' + (JOBS.length ? JOBS.map(reqCard).join("") : "<p>No quote jobs yet. Clients send them from the Get a quote page.</p>") + "</div>";
         html += '<div class="pane" data-pane="b">' + (S.bookings.length ? S.bookings.map(function (b) {
           var f = b.fields || {};
@@ -284,7 +284,7 @@
           var sel = '<select data-id="' + esc(r.id) + '" class="st">' + opts([{ v: "new", l: "New" }, { v: "checking", l: "Checking" }, { v: "approved", l: "Approved" }, { v: "declined", l: "Declined" }], r.status) + "</select>";
           var ck = r.checks || {}, list = [["id", "ID checked"], ["refs", "References phoned"]];
           if (care) list.push(["police", "Police clearance checked"], ["interview", "Interviewed"]);
-          if (f["Carer"] === "Yes") list.push(["firstaid", "First aid certificate checked"]);
+          if (f["Nanny work"] === "Yes") list.push(["firstaid", "First aid certificate checked"]);
           if (trade) list.push(["trade", "Trade work or certificate checked"]);
           if (biz) list.push(["business", "Business details checked"]);
           var done = list.filter(function (c) { return ck[c[0]]; }).length;
@@ -348,7 +348,7 @@
     var h = $("#hdr"); if (!h) return;
     h.innerHTML = '<div class="wrap nav"><a class="logo" href="/"><img src="/logo.svg?v=3" alt="" width="34" height="34">Phanda<span>Hands</span></a>' +
       '<button class="menu" aria-label="Menu" type="button">Menu</button><nav>' +
-      '<a href="/workers.html">Find a worker</a><a href="/care.html">Nannies &amp; carers</a><a href="/quote.html">Get a quote</a><a href="/join.html">Become a worker</a>' +
+      '<a href="/workers.html">Find a worker</a><a href="/care.html">Nannies &amp; housekeepers</a><a href="/quote.html">Get a quote</a><a href="/join.html">Become a worker</a>' +
       '<a href="/plus.html">Plus</a><a href="/business.html">For business</a>' +
       '<a href="/pricing.html">Pricing</a><a href="/faq.html">FAQ</a><a href="/signin-client.html" id="nav-acc" class="nav-acc" hidden>Sign in</a></nav></div>';
     $(".menu", h).addEventListener("click", function () { document.body.classList.toggle("open"); });
@@ -365,7 +365,7 @@
     f.innerHTML = '<div class="wrap fgrid"><div><div class="logo"><img src="/logo.svg?v=3" alt="" width="34" height="34">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
       '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent. Customers pay PhandaHands and we pay the worker.</p>' +
       '<p>' + (WA_ON ? '<a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br>' : "") + '<a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
-      '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a><a href="/care.html">Housekeepers, nannies and carers</a><a href="/placement-terms.html">Placement terms</a><a href="/quote.html">Plumbers, carpenters and builders</a></div>' +
+      '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a><a href="/care.html">Nannies and housekeepers</a><a href="/placement-terms.html">Placement terms</a><a href="/quote.html">Plumbers, carpenters and builders</a></div>' +
       '<div><h4>Legal</h4><a href="/terms.html">Terms of use</a><a href="/worker-terms.html">Worker terms</a><a href="/privacy.html">Privacy (POPIA)</a><a href="/cancellation.html">Cancellation policy</a></div>' +
       '<div><h4>Areas</h4>' + areas + "</div></div>" +
       '<div class="wrap small copy">&copy; ' + new Date().getFullYear() + " PhandaHands. KwaZulu-Natal, South Africa.</div>";
@@ -427,7 +427,7 @@
       '<p class="small"><b>Services:</b> ' + esc(w.services.map(svcLabel).join(", ")) + "<br><b>Areas:</b> " + esc(w.areas.join(", ")) +
       "<br><b>Experience:</b> " + esc(w.experienceYears) + " yrs &middot; <b>Languages:</b> " + esc(w.languages.join(", ")) + "</p>" +
       "<p>" + esc(w.bio) + "</p>" +
-      '<div class="row"><a class="btn" href="' + requestHref(w) + '">' + (isCare(w) ? "Request this carer" : isTrade(w) ? "Get a quote" : "Request this worker") + "</a>" +
+      '<div class="row"><a class="btn" href="' + requestHref(w) + '">' + (isCare(w) ? "Request " + esc(w.firstName) : isTrade(w) ? "Get a quote" : "Request this worker") + "</a>" +
       '<a class="btn ghost" href="/worker.html?id=' + encodeURIComponent(w.id) + '">View profile</a></div></article>';
   }
   function isCare(w) { return w.services.some(function (id) { var s = svc(id); return s && s.care; }); }
@@ -757,7 +757,7 @@
         ["Reference 2 name", v("#j-r2n")], ["Reference 2 phone", phone(v("#j-r2p"))],
         ["POPIA consent for ID and reference checks", "Yes"], ["Agrees to Worker Terms", "Yes"]]);
       if (care) fields.push(["Care work", "Yes"], ["Consent to police clearance check", "Yes"]);
-      if (carer) fields.push(["Carer", "Yes"], ["Has looked after", v("#j-carewho")], ["Years of care experience", v("#j-careyrs")], ["Live-in", v("#j-livein")], ["First aid", v("#j-firstaid")]);
+      if (carer) fields.push(["Nanny work", "Yes"], ["Has looked after", v("#j-carewho")], ["Years as a nanny", v("#j-careyrs")], ["Live-in", v("#j-livein")], ["First aid", v("#j-firstaid")]);
       if (trade) fields.push(["Trade work", "Yes"], ["Call-out fee", v("#j-callout")], ["Qualifications", v("#j-quals")]);
       var done = function () { showThanks(form, { type: "join", name: v("#j-name").split(" ")[0], care: care }); };
       if (!authOn) { sendEmail(form, "New Worker Registration - PhandaHands", fields, "#j-err", done); return; }
@@ -838,12 +838,10 @@
     var form = $("#care");
     var TASKS = {
       housekeeper: ["Laundry and ironing", "Cooking", "Help with the children", "Pet care", "Live-in"],
-      nanny: ["Cooking for the children", "School and activity lifts", "Homework help", "Light housework", "Children's laundry", "Overnight care"],
-      eldercare: ["Bathing and dressing", "Medication reminders", "Meals", "Walks and exercise", "Light housework", "Doctor's visits", "Company and conversation", "Overnight care"]
+      nanny: ["Cooking for the children", "School and activity lifts", "Homework help", "Light housework", "Children's laundry", "Overnight care"]
     };
     $("#c-housetasks").innerHTML = checks("htasks", TASKS.housekeeper);
     $("#c-kidtasks").innerHTML = checks("ktasks", TASKS.nanny);
-    $("#c-eldtasks").innerHTML = checks("etasks", TASKS.eldercare);
     $("#c-arr").innerHTML = opts(CARE.arrangements || [], "", "Choose arrangement");
     $("#c-days").innerHTML = checks("cdays", DAYS);
     $("#c-suburb").innerHTML = opts(allSuburbs(), "", "Choose suburb");
@@ -853,7 +851,7 @@
     function minRate(t) { return (CARE.minDailyRate || {})[t] || 0; }
     function sync() {
       var t = type(), m = $("#c-model").value, min = minRate(t);
-      $("#c-house").hidden = t !== "housekeeper"; $("#c-kids").hidden = t !== "nanny"; $("#c-elder").hidden = t !== "eldercare";
+      $("#c-house").hidden = t !== "housekeeper"; $("#c-kids").hidden = t !== "nanny";
       $("#c-rate-f").hidden = m !== "subscription"; $("#c-rate").required = m === "subscription"; $("#c-rate").min = min || 0;
       $("#c-budget-f").hidden = m === "subscription";
       $("#c-rate-hint").textContent = (min ? "At least " + R(min) + " a day for a " + CARE_LABEL[t].toLowerCase() + ". " : "") + "All of it goes to them. PhandaHands takes no cut.";
@@ -874,7 +872,7 @@
       worker = all.filter(function (x) { return x.id === wid; })[0];
       if (worker) {
         $("#c-worker").innerHTML = '<div class="card wsel">' + avatar(worker) + "<div><b>" + esc(worker.firstName) + "</b><br>" + stars(worker) + "</div></div>";
-        var first = ["nanny", "eldercare", "housekeeper"].filter(function (x) { return worker.services.indexOf(x) > -1; })[0];
+        var first = ["nanny", "housekeeper"].filter(function (x) { return worker.services.indexOf(x) > -1; })[0];
         if (first) { $('input[name="ctype"][value="' + first + '"]', form).checked = true; sync(); }
       }
     });
@@ -886,8 +884,7 @@
       if (m === "subscription" && (parseFloat(v("#c-rate")) || 0) < minRate(t)) { alertBox("#c-err", "The daily rate for a " + CARE_LABEL[t].toLowerCase() + " must be at least " + R(minRate(t)) + "."); return; }
       var fields = [["Care needed", CARE_LABEL[t]], ["Candidate asked for", worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"]];
       if (t === "housekeeper") fields.push(["Home size", v("#c-hsize")], ["Also do", checked(form, "htasks").join(", ")]);
-      else if (t === "nanny") fields.push(["Number of children", v("#c-nkids")], ["Ages", v("#c-ages")], ["Also do", checked(form, "ktasks").join(", ")]);
-      else fields.push(["Age", v("#c-eage")], ["Mobility", v("#c-mobility")], ["Help with", checked(form, "etasks").join(", ")], ["Health needs", v("#c-health")]);
+      else fields.push(["Number of children", v("#c-nkids")], ["Ages", v("#c-ages")], ["Also do", checked(form, "ktasks").join(", ")]);
       fields = fields.concat([["Arrangement", v("#c-arr")], ["Days", days.join(", ")], ["Hours", v("#c-hours")], ["Start date", ddmmyyyy(v("#c-start"))],
         ["How long", v("#c-length")], ["Suburb", v("#c-suburb")], ["Area", regionOf(v("#c-suburb"))], ["Language", v("#c-lang")], ["Must have", checked(form, "musts").join(", ")],
         ["Employment model", mo.options[mo.selectedIndex].text], ["Daily rate (subscription)", m === "subscription" ? R(parseFloat(v("#c-rate"))) : ""], ["Monthly pay in mind", m === "subscription" ? "" : v("#c-budget")],

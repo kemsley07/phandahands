@@ -108,7 +108,7 @@ async function schema(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bookings (id TEXT PRIMARY KEY, user_id TEXT, data TEXT, status TEXT, created_at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS pageviews (day TEXT, path TEXT, views INTEGER, PRIMARY KEY (day, path))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, PRIMARY KEY (day, vid))"),
-    // Care placement requests (nanny, elderly care) and quote jobs (plumber, carpenter...). kind = care | quote.
+    // Placement requests (nanny, housekeeper) and quote jobs (plumber, carpenter...). kind = care | quote.
     env.DB.prepare("CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, kind TEXT, user_id TEXT, data TEXT, status TEXT, admin TEXT, created_at INTEGER)"),
     // The team's checklist for each worker registration (police clearance checked, references phoned...).
     env.DB.prepare("CREATE TABLE IF NOT EXISTS reg_checks (reg_id TEXT PRIMARY KEY, data TEXT)")

@@ -64,14 +64,14 @@ Never put phone numbers, surnames, ID numbers or addresses in workers.json. The 
 
 **Before launch: delete the 3 SAMPLE workers** (they have "sample": true).
 
-## Placements (housekeepers, nannies, elderly carers) and quote jobs
+## Placements (nannies, housekeepers) and quote jobs
 
 - **Placements** (/care.html, terms on /placement-terms.html), modelled on SweepSouth Placements: the family sends a request and pays the initiation fee (R399, Ozow link on the thank-you page). You shortlist and they interview. Then either a **private placement** (once-off fee per role, they employ the candidate directly and take on UIF/COIDA) or a **subscription** (R99 a month, they set a daily rate at or above the minimum, 100% goes to the candidate through PhandaHands). All figures are in "care" in public/config.js.
-- Workers tick Full-time housekeeper, Nanny or Elderly care on /join.html and can upload a police clearance (and first aid for carers). Each registration has a checks list on /admin.html. Don't place anyone until their police clearance is checked.
+- Workers tick Nanny or Full-time housekeeper on /join.html and can upload a police clearance (and first aid for nannies). Elderly care was taken out on 21 Dec 2026. Each registration has a checks list on /admin.html. Don't place anyone until their police clearance is checked.
 - **Quote jobs** (/quote.html): clients describe a bigger job with up to 3 photos. PhandaHands adds "quotes.feePct" (2%) to the tradesperson's call-out fee and to the final quote; the client pays it on top. The Quote jobs tab on /admin.html works out the fee from the call-out fee and quote you enter.
 - **Individual or business**: workers choose this when they register.
 - Subscription billing (R99 a month) and weekly payouts to subscribed candidates are done by hand for now: the dashboard records who is on which model.
-- To list someone on /workers.html, add them to workers.json with their service ids (housekeeper, nanny, eldercare, plumbing, carpentry...). Optional flags: "verifiedPolice", "firstAid", "business".
+- To list someone on /workers.html, add them to workers.json with their service ids (housekeeper, nanny, plumbing, carpentry...). Optional flags: "verifiedPolice", "firstAid", "business".
 
 ## Booking links
 
