@@ -20,7 +20,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
 .nav nav{display:none;width:100%;padding:8px 0 14px}
 .open .nav nav{display:block}
 .nav nav a{display:block;color:#fff;text-decoration:none;padding:10px 0;border-top:1px solid rgba(255,255,255,.15)}
-@media(min-width:1100px){.menu{display:none}.nav nav{display:flex;width:auto;padding:0;gap:16px}.nav nav a{border:0;padding:0;font-size:.95rem;white-space:nowrap}}
+@media(min-width:1180px){.menu{display:none}.nav{flex-wrap:nowrap}.nav nav{display:flex;width:auto;padding:0;gap:12px}.nav nav a{border:0;padding:0;font-size:.9rem;white-space:nowrap}}
 /* buttons */
 .btn{display:inline-block;background:var(--y);color:var(--ink);font-weight:700;text-decoration:none;border:0;border-radius:10px;padding:12px 18px;font-size:1rem;cursor:pointer;text-align:center}
 .btn:hover{filter:brightness(.95)}
