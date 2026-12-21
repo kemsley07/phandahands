@@ -64,13 +64,14 @@ Never put phone numbers, surnames, ID numbers or addresses in workers.json. The 
 
 **Before launch: delete the 3 SAMPLE workers** (they have "sample": true).
 
-## Nannies, elderly carers and quote jobs
+## Placements (housekeepers, nannies, elderly carers) and quote jobs
 
-- **Care** (/care.html): families send a long-term placement request (nanny or elderly care). Care workers register on /join.html by ticking Nanny or Elderly care; they can upload a police clearance and first aid certificate. On /admin.html the Care tab lists requests (status, carer matched, fee charged, notes), and each worker has a checklist (ID, references, police clearance, first aid, interview). Don't place a carer until their police clearance is checked.
-- **Quote jobs** (/quote.html): clients describe a bigger once-off job (plumber, electrician, carpenter and cupboards, builder, tiler, roofer, appliance repairs) with up to 3 photos. The Quote jobs tab on /admin.html shows the photos and lets you record the tradesperson linked, their call-out fee, their quote, your connection fee and the status.
-- **Individual or business**: workers choose this when they register. Businesses give a business name, optional company registration number and team size.
-- **Fees**: set "care.placementFee" and "quotes.connectionFee" in public/config.js (in rand). While they are null the site says the fee is confirmed in the quote. "quotes.feePaidBy" is "client" or "tradesperson".
-- To list a carer or tradesperson on /workers.html, add them to workers.json with their service ids (nanny, eldercare, plumbing, carpentry...). Optional flags: "verifiedPolice": true, "firstAid": true, "business": true.
+- **Placements** (/care.html, terms on /placement-terms.html), modelled on SweepSouth Placements: the family sends a request and pays the initiation fee (R399, Ozow link on the thank-you page). You shortlist and they interview. Then either a **private placement** (once-off fee per role, they employ the candidate directly and take on UIF/COIDA) or a **subscription** (R99 a month, they set a daily rate at or above the minimum, 100% goes to the candidate through PhandaHands). All figures are in "care" in public/config.js.
+- Workers tick Full-time housekeeper, Nanny or Elderly care on /join.html and can upload a police clearance (and first aid for carers). Each registration has a checks list on /admin.html. Don't place anyone until their police clearance is checked.
+- **Quote jobs** (/quote.html): clients describe a bigger job with up to 3 photos. PhandaHands adds "quotes.feePct" (2%) to the tradesperson's call-out fee and to the final quote; the client pays it on top. The Quote jobs tab on /admin.html works out the fee from the call-out fee and quote you enter.
+- **Individual or business**: workers choose this when they register.
+- Subscription billing (R99 a month) and weekly payouts to subscribed candidates are done by hand for now: the dashboard records who is on which model.
+- To list someone on /workers.html, add them to workers.json with their service ids (housekeeper, nanny, eldercare, plumbing, carpentry...). Optional flags: "verifiedPolice", "firstAid", "business".
 
 ## Booking links
 

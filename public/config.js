@@ -57,9 +57,10 @@ window.PH_CONFIG = {
     { id: "painting", label: "Painting", price: [180, 55], hours: 8 },
     { id: "handyman", label: "Handyman", price: [200, 60], hours: 4 },
     { id: "promoter", label: "Promoter", price: [150, 50], hours: 8, businessOnly: true }, // businessOnly: business quote form only
-    // Care work: long-term placements through /care.html. No flat price: each placement is quoted. Extra checks (police clearance, first aid).
-    { id: "nanny", label: "Nanny", care: true },
-    { id: "eldercare", label: "Elderly care", care: true },
+    // Long-term placements through /care.html (fees in "care" below). Extra checks: police clearance, and first aid for carers.
+    { id: "housekeeper", label: "Full-time housekeeper", care: true },
+    { id: "nanny", label: "Nanny", care: true, carer: true },
+    { id: "eldercare", label: "Elderly care", care: true, carer: true },
     // Trades: once-off quote jobs through /quote.html. The tradesperson charges a call-out fee, sees the job, then quotes.
     { id: "plumbing", label: "Plumber", trade: true },
     { id: "electrical", label: "Electrician", trade: true },
@@ -70,16 +71,26 @@ window.PH_CONFIG = {
     { id: "appliance", label: "Appliance repairs", trade: true }
   ],
 
-  // Nannies and elderly carers: long-term placements.
+  // Long-term placements: housekeepers, nannies and elderly carers (works like SweepSouth Placements).
+  // Step 1: the family pays the initiation fee to start. Step 2, once they choose a candidate:
+  //   private placement: a once-off placement fee per role, then the family employs the candidate directly (off PhandaHands), or
+  //   subscription: R99 a month, the family sets a daily rate (at least the minimum), 100% of it goes to the candidate, paid through PhandaHands.
   care: {
-    placementFee: null,                              // [EDIT – waiting for Kemz] once-off fee the family pays when we place a carer, in rand, e.g. 1500. While it is null the site says the fee is confirmed in your quote.
+    initiationFee: 399,                              // [EDIT] non-refundable, starts the search and vetting
+    placementFees: { housekeeper: 1249, nanny: 2249, eldercare: 2249 }, // [EDIT] private placement fee per role
+    subscriptionMonthly: 99,                         // [EDIT] subscription fee per month
+    minDailyRate: { housekeeper: 300, nanny: 400 },  // [EDIT] lowest daily rate a family can set on subscription (add eldercare here to set one)
+    replacementDays: 90,                             // [EDIT] private placement: one free replacement round if the candidate leaves within this many days
+    replacementInterviews: 5,                        // [EDIT] interviews in that replacement round
+    replacementNoticeDays: 7,                        // [EDIT] family must ask within this many days of the candidate leaving
+    nonCircumventionMonths: 12,                      // [EDIT] hiring an introduced candidate privately within this time costs the placement fee
     arrangements: ["Live-out, full time (Mon-Fri)", "Live-in", "Part time (some days a week)", "After school only", "Nights or weekends"] // [EDIT]
   },
 
   // Once-off quote jobs for bigger work: burst pipe, new cupboards, a leaking roof.
+  // PhandaHands adds feePct % to the tradesperson's call-out fee and to their final quote. The client pays it on top; the tradesperson gets their full amounts.
   quotes: {
-    connectionFee: null,                             // [EDIT – waiting for Kemz] PhandaHands fee for passing a job to a tradesperson, in rand. While it is null the site says the fee is confirmed before we pass your job on.
-    feePaidBy: "client",                             // [EDIT] "client" (the person who needs the job done) or "tradesperson"
+    feePct: 2,                                       // [EDIT]
     urgency: [                                       // [EDIT]
       { id: "emergency", label: "Emergency: today if possible" },
       { id: "week", label: "This week" },

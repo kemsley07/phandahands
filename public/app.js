@@ -19,12 +19,11 @@
   function bookable(s) { return s && !s.care && !s.trade && s.price; }
   function careSvcs() { return (C.services || []).filter(function (s) { return s.care; }); }
   function tradeSvcs() { return (C.services || []).filter(function (s) { return s.trade; }); }
-  /* Fee text: the rand amount once it is set in config.js, otherwise a plain "confirmed" line. */
-  function feeText(kind) {
-    var v = kind === "care" ? (C.care || {}).placementFee : (C.quotes || {}).connectionFee;
-    if (v) return kind === "care" ? "placement fee is " + R(v) + ", once-off" : R(v) + ((C.quotes || {}).feePaidBy === "tradesperson" ? ", paid by the tradesperson" : "");
-    return kind === "care" ? "placement fee is confirmed in your quote" : "we confirm it before we pass your job on";
-  }
+  var CARE = C.care || {}, QT = C.quotes || {};
+  /* Quote jobs: PhandaHands adds feePct % to the call-out fee and to the final quote. */
+  function quoteFee(amount) { return Math.round((parseFloat(String(amount || "").replace(/[^0-9.]/g, "")) || 0) * (QT.feePct || 0)) / 100; }
+  function Rc(n) { return "R" + n.toLocaleString("en-ZA", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+  var CARE_LABEL = { housekeeper: "Full-time housekeeper", nanny: "Nanny", eldercare: "Elderly carer" };
   function dur(id) { return (C.durations || []).filter(function (x) { return x.id === id; })[0]; }
   var P = C.pricing || {};
   /* Flat PhandaHands price for one visit (like SweepSouth): base + perHour x hours, plus weekend extra. */
@@ -202,7 +201,7 @@
       $("#acc-out").addEventListener("click", signout);
       fetch("/api/request/mine", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
         var box2 = $("#acc-reqs"); if (!box2 || !j.ok || !j.requests.length) return;
-        var st = { "new": "Received", matching: "Finding carers", interview: "Meeting carers", placed: "Carer placed", sent: "Passed to a tradesperson", callout: "Call-out booked", quoted: "Quote given", won: "Job going ahead", lost: "Closed", cancelled: "Cancelled" };
+        var st = { "new": "Received", matching: "Shortlisting candidates", interview: "Interviewing", placed: "Placed", sent: "Passed to a tradesperson", callout: "Call-out booked", quoted: "Quote given", won: "Job going ahead", lost: "Closed", cancelled: "Cancelled" };
         box2.innerHTML = '<div class="card"><h3>Your care and quote requests</h3><table class="tbl">' + j.requests.map(function (x) {
           return "<tr><td><b>" + esc(x.id) + "</b><br><span class='small'>" + esc(x.what || (x.kind === "care" ? "Care" : "Quote job")) + "</span></td><td>" + esc(st[x.status] || x.status) + "</td></tr>";
         }).join("") + "</table></div>";
@@ -230,7 +229,7 @@
       var fieldsTable = function (f) { return '<table class="tbl">' + Object.keys(f).map(function (k) { return "<tr><td>" + esc(k) + "</td><td>" + esc(f[k]) + "</td></tr>"; }).join("") + "</table>"; };
       Promise.all([get("/api/admin/summary"), get("/api/admin/registrations"), get("/api/admin/requests")]).then(function (res) {
         var S = res[0], R = res[1].registrations, T = S.totals, Q = res[2].requests;
-        var CARE = Q.filter(function (x) { return x.kind === "care"; }), JOBS = Q.filter(function (x) { return x.kind === "quote"; });
+        var CAREQ = Q.filter(function (x) { return x.kind === "care"; }), JOBS = Q.filter(function (x) { return x.kind === "quote"; });
         var TR = T.requests || { care: { n: 0, fresh: 0 }, quote: { n: 0, fresh: 0 } };
         var regNew = (T.registrations["new"] || 0) + (T.registrations.checking || 0);
         var regAll = Object.keys(T.registrations).reduce(function (a, k) { return a + T.registrations[k]; }, 0);
@@ -248,10 +247,10 @@
           return '<div class="bar" title="' + esc(d.day) + ": " + d.visitors + " visitors, " + d.views + ' views"><i style="height:' + Math.round(d.views / max * 100) + '%"></i><span>' + esc(d.day.slice(8)) + "</span></div>";
         }).join("") + '</div><p class="small">Bars show page views per day. Counting started on 20 Dec 2026. ' + T.visitors30 + " visitors in the last 30 days.</p>" +
           (S.topPages.length ? '<table class="tbl"><tr><th>Top pages, 7 days</th><th>Views</th></tr>' + S.topPages.map(function (p) { return "<tr><td>" + esc(p.path) + "</td><td>" + p.n + "</td></tr>"; }).join("") + "</table>" : "") + "</div>";
-        html += '<div class="tabs wrap-tabs" role="tablist"><button type="button" class="tab on" data-tab="b">Bookings (' + S.bookings.length + ')</button><button type="button" class="tab" data-tab="n">Care (' + CARE.length + ')</button><button type="button" class="tab" data-tab="q">Quote jobs (' + JOBS.length + ')</button><button type="button" class="tab" data-tab="w">Workers (' + R.length + ')</button><button type="button" class="tab" data-tab="c">Accounts (' + S.accounts.length + ")</button></div>";
+        html += '<div class="tabs wrap-tabs" role="tablist"><button type="button" class="tab on" data-tab="b">Bookings (' + S.bookings.length + ')</button><button type="button" class="tab" data-tab="n">Care (' + CAREQ.length + ')</button><button type="button" class="tab" data-tab="q">Quote jobs (' + JOBS.length + ')</button><button type="button" class="tab" data-tab="w">Workers (' + R.length + ')</button><button type="button" class="tab" data-tab="c">Accounts (' + S.accounts.length + ")</button></div>";
         var reqCard = function (x) {
           var f = x.fields || {}, ad = x.admin || {}, care = x.kind === "care";
-          var stl = care ? [{ v: "new", l: "New" }, { v: "matching", l: "Finding carers" }, { v: "interview", l: "Family meeting carers" }, { v: "placed", l: "Placed" }, { v: "cancelled", l: "Cancelled" }]
+          var stl = care ? [{ v: "new", l: "New: initiation fee not paid yet" }, { v: "matching", l: "Initiation paid, shortlisting" }, { v: "interview", l: "Family interviewing" }, { v: "placed", l: "Placed" }, { v: "cancelled", l: "Cancelled" }]
             : [{ v: "new", l: "New" }, { v: "sent", l: "Sent to tradesperson" }, { v: "callout", l: "Call-out booked" }, { v: "quoted", l: "Quote given" }, { v: "won", l: "Job going ahead" }, { v: "lost", l: "Lost / not going ahead" }, { v: "cancelled", l: "Cancelled" }];
           var inp = function (k, l, ph) { return '<div class="f"><label>' + l + '</label><input data-k="' + k + '" maxlength="500" value="' + esc(ad[k] || "") + '" placeholder="' + esc(ph || "") + '"></div>'; };
           var photos = (x.photos || []).map(function (id, i) { return '<a class="btn small" target="_blank" rel="noopener" href="/api/admin/file/' + encodeURIComponent(id) + '">Photo ' + (i + 1) + "</a>"; }).join(" ");
@@ -262,10 +261,13 @@
             '<div class="f"><label>Status</label><select data-k="status">' + opts(stl, x.status) + "</select></div>" +
             inp("linked", care ? "Carer matched" : "Tradesperson linked", care ? "Name and worker ref" : "Name or business") +
             (care ? "" : inp("callout", "Their call-out fee", "e.g. R350") + inp("quote", "Their quote for the job", "e.g. R12,500")) +
-            inp("fee", care ? "Placement fee charged" : "Connection fee charged", "e.g. R500") + inp("note", "Notes", "") +
+            (care ? '<div class="f"><label>Placed as</label><select data-k="model">' + opts([{ v: "", l: "Not decided" }, { v: "subscription", l: "Subscription (" + Rc(CARE.subscriptionMonthly || 0) + " a month)" }, { v: "private", l: "Private placement (once-off fee)" }], ad.model || "") + "</select></div>" +
+              '<p class="small">Fees for this role: initiation ' + Rc(CARE.initiationFee || 0) + ", private placement " + Rc(((CARE.placementFees || {})[{ "Full-time housekeeper": "housekeeper", "Nanny": "nanny", "Elderly carer": "eldercare" }[f["Care needed"]]]) || 0) + ", subscription " + Rc(CARE.subscriptionMonthly || 0) + " a month.</p>"
+              : '<p class="small qfee">PhandaHands ' + (QT.feePct || 0) + "%: " + Rc(quoteFee(ad.callout)) + " on the call-out, " + Rc(quoteFee(ad.quote)) + " on the quote, <b>" + Rc(quoteFee(ad.callout) + quoteFee(ad.quote)) + " in total</b>, added to the client&#39;s bill.</p>") +
+            inp("fee", care ? "Fees paid so far" : "Fee collected so far", "e.g. R399") + inp("note", "Notes", "") +
             '<p><button type="button" class="btn small save-req">Save</button> <span class="small saved" hidden>Saved</span></p>' + fieldsTable(f) + "</details>";
         };
-        html += '<div class="pane" data-pane="n" hidden>' + (CARE.length ? CARE.map(reqCard).join("") : "<p>No care requests yet. Families send them from the Nannies and carers page.</p>") + "</div>";
+        html += '<div class="pane" data-pane="n" hidden>' + (CAREQ.length ? CAREQ.map(reqCard).join("") : "<p>No care requests yet. Families send them from the Nannies and carers page.</p>") + "</div>";
         html += '<div class="pane" data-pane="q" hidden>' + (JOBS.length ? JOBS.map(reqCard).join("") : "<p>No quote jobs yet. Clients send them from the Get a quote page.</p>") + "</div>";
         html += '<div class="pane" data-pane="b">' + (S.bookings.length ? S.bookings.map(function (b) {
           var f = b.fields || {};
@@ -281,17 +283,18 @@
           var hasCv = has("cv"), biz = f["Registering as"] === "Business", care = f["Care work"] === "Yes", trade = f["Trade work"] === "Yes";
           var sel = '<select data-id="' + esc(r.id) + '" class="st">' + opts([{ v: "new", l: "New" }, { v: "checking", l: "Checking" }, { v: "approved", l: "Approved" }, { v: "declined", l: "Declined" }], r.status) + "</select>";
           var ck = r.checks || {}, list = [["id", "ID checked"], ["refs", "References phoned"]];
-          if (care) list.push(["police", "Police clearance checked"], ["firstaid", "First aid certificate checked"], ["interview", "Interviewed"]);
+          if (care) list.push(["police", "Police clearance checked"], ["interview", "Interviewed"]);
+          if (f["Carer"] === "Yes") list.push(["firstaid", "First aid certificate checked"]);
           if (trade) list.push(["trade", "Trade work or certificate checked"]);
           if (biz) list.push(["business", "Business details checked"]);
           var done = list.filter(function (c) { return ck[c[0]]; }).length;
           var checksHtml = '<div class="f"><label>Checks done (' + done + " of " + list.length + ')</label><div class="checks chks" data-id="' + esc(r.id) + '">' + list.map(function (c) {
             return '<label class="chk"><input type="checkbox" value="' + c[0] + '"' + (ck[c[0]] ? " checked" : "") + "> " + esc(c[1]) + "</label>";
           }).join("") + "</div></div>";
-          var tags = (biz ? '<span class="badge">Business</span> ' : "") + (care ? '<span class="badge feat">Care</span> ' : "") + (trade ? '<span class="badge">Trade</span> ' : "");
+          var tags = (biz ? '<span class="badge">Business</span> ' : "") + (care ? '<span class="badge feat">Placement</span> ' : "") + (trade ? '<span class="badge">Trade</span> ' : "");
           return '<details class="card"><summary>' + tags + esc(biz ? (f["Business name"] || "") + " (" + (f["Contact person"] || "") + ")" : f["Full name"] || r.account.name || r.id) + ' <span class="small">' + esc(f["Services"] || "") + " &middot; ID " + (has("id") ? "&#10003;" : "missing") + (care ? " &middot; police clearance " + (has("police") ? "&#10003;" : "<b>missing</b>") : " &middot; CV " + (hasCv ? "&#10003;" : "none")) + " &middot; checks " + done + "/" + list.length + " &middot; " + esc(r.status) + "</span></summary>" +
             '<p class="small">Ref ' + esc(r.id) + " &middot; sent " + esc(dt(r.created_at)) + " &middot; account " + esc(r.account.email || "no email") + "</p><div class='row'>" + docs + "</div>" +
-            (care && !has("police") ? '<p class="small err">No police clearance certificate yet. Don\'t place this person in a care job until you have checked one.</p>' : "") +
+            (care && !has("police") ? '<p class="small err">No police clearance certificate yet. Don\'t place this person with a family until you have checked one.</p>' : "") +
             checksHtml + '<div class="f"><label>Status</label>' + sel + "</div>" + fieldsTable(f) + "</details>";
         }).join("") : "<p>No worker registrations yet.</p>") + "</div>";
         html += '<div class="pane" data-pane="c" hidden>' + (S.accounts.length ? '<div class="card"><table class="tbl"><tr><th>Name</th><th>Type</th><th>Joined</th></tr>' + S.accounts.map(function (u) {
@@ -317,6 +320,8 @@
           b.addEventListener("click", function () {
             var card = b.closest(".req"), body = { id: card.getAttribute("data-id") };
             $$("[data-k]", card).forEach(function (el) { body[el.getAttribute("data-k")] = el.value; });
+            var qf = $(".qfee", card);
+            if (qf) qf.innerHTML = "PhandaHands " + (QT.feePct || 0) + "%: " + Rc(quoteFee(body.callout)) + " on the call-out, " + Rc(quoteFee(body.quote)) + " on the quote, <b>" + Rc(quoteFee(body.callout) + quoteFee(body.quote)) + " in total</b>, added to the client&#39;s bill.";
             b.disabled = true;
             api("/api/admin/request", body).then(function () { b.disabled = false; var s2 = $(".saved", card); s2.hidden = false; setTimeout(function () { s2.hidden = true; }, 2500); })
               .catch(function (e) { b.disabled = false; alert(e.message); });
@@ -360,7 +365,7 @@
     f.innerHTML = '<div class="wrap fgrid"><div><div class="logo"><img src="/logo.svg?v=3" alt="" width="34" height="34">Phanda<span>Hands</span></div><p>Trusted hands, found in minutes.</p>' +
       '<p class="small">PhandaHands is a matching platform. We are not an employer or labour broker. Workers are independent. Customers pay PhandaHands and we pay the worker.</p>' +
       '<p>' + (WA_ON ? '<a href="https://wa.me/' + C.whatsapp + '">WhatsApp ' + esc(C.whatsappDisplay) + '</a><br>' : "") + '<a href="mailto:' + esc(C.email) + '">' + esc(C.email) + "</a></p></div>" +
-      '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a><a href="/care.html">Nannies and elderly carers</a><a href="/quote.html">Plumbers, carpenters and builders</a></div>' +
+      '<div><h4>PhandaHands</h4><a href="/about.html">About</a><a href="/pricing.html">Pricing &amp; fees</a><a href="/faq.html">FAQ</a><a href="/contact.html">Contact</a><a href="/plus.html">PhandaHands Plus</a><a href="/business.html">For business</a><a href="/care.html">Housekeepers, nannies and carers</a><a href="/placement-terms.html">Placement terms</a><a href="/quote.html">Plumbers, carpenters and builders</a></div>' +
       '<div><h4>Legal</h4><a href="/terms.html">Terms of use</a><a href="/worker-terms.html">Worker terms</a><a href="/privacy.html">Privacy (POPIA)</a><a href="/cancellation.html">Cancellation policy</a></div>' +
       '<div><h4>Areas</h4>' + areas + "</div></div>" +
       '<div class="wrap small copy">&copy; ' + new Date().getFullYear() + " PhandaHands. KwaZulu-Natal, South Africa.</div>";
@@ -380,7 +385,6 @@
       var a = el.getAttribute("data-price").split(":"); el.textContent = R(visitPrice(a[0], parseFloat(a[1])));
     });
     var pt = $("#price-table");
-    $$("[data-fee]").forEach(function (el) { el.textContent = feeText(el.getAttribute("data-fee")); });
     if (pt) pt.innerHTML = "<tr><th>Service</th><th>4 hours</th><th>8 hours</th><th>Each extra hour</th></tr>" + (C.services || []).filter(bookable).map(function (s) {
       return "<tr><td>" + esc(s.label) + (s.businessOnly ? ' <span class="small">(business)</span>' : "") + "</td><td>" + R(visitPrice(s.id, 4)) + "</td><td>" + R(visitPrice(s.id, 8)) + "</td><td>" + R(s.price[1]) + "</td></tr>";
     }).join("");
@@ -637,12 +641,16 @@
     var resend = !inline && d.msg ? '<p><a class="btn ghost" href="' + waUrl(d.msg) + '" target="_blank" rel="noopener">WhatsApp didn’t open? Tap to send</a></p>' : "";
     if (d.type === "join") {
       html = "<h1>Thanks, " + esc(d.name || "") + "!</h1><p>Your registration has been sent to us" + (inline ? "." : " on WhatsApp.") + "</p>" +
-        "<ol><li>" + (WA_ON ? "<b>Send us a clear photo of yourself on WhatsApp</b> to " + esc(C.whatsappDisplay) + " for your profile." : "<b>We will contact you on WhatsApp</b> to collect a photo of you for your profile.") + "</li><li>We check your ID and call your two references." + (d.care ? " For care work we also check your police clearance certificate and invite you to a short interview." : "") + "</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
+        "<ol><li>" + (WA_ON ? "<b>Send us a clear photo of yourself on WhatsApp</b> to " + esc(C.whatsappDisplay) + " for your profile." : "<b>We will contact you on WhatsApp</b> to collect a photo of you for your profile.") + "</li><li>We check your ID and call your two references." + (d.care ? " For long-term placements we also check your police clearance certificate and invite you to a short interview." : "") + "</li><li>Once approved, your profile goes live and clients can request you.</li></ol>" +
         '<p class="small">Tip: invite your existing clients. Their first service fee is free and the jobs count toward your ranking. Your invite link will be shared once you are approved.</p>' + resend;
     } else if (d.type === "care") {
-      html = "<h1>Care request sent" + (d.name ? ", " + esc(d.name) : "") + "</h1><p>Your reference: <b>" + esc(d.reqRef || "") + "</b></p><ol><li>We look for carers who suit your hours, area and needs. Every one has passed our deeper checks.</li><li>We contact you on WhatsApp with your matches and your quote, usually within a few days.</li><li>You meet or interview them and choose.</li></ol><p class='small'>You can see the status on <a href='/account.html'>My account</a>.</p>";
+      var fee = CARE.initiationFee || 0;
+      html = "<h1>Request sent" + (d.name ? ", " + esc(d.name) : "") + "</h1><p>Your reference: <b>" + esc(d.reqRef || "") + "</b></p>" +
+        "<ol><li><b>Pay the " + R(fee) + " initiation fee</b> to start the search. It covers finding and vetting candidates and is not refundable.</li><li>We shortlist vetted candidates and send them to you on WhatsApp.</li><li>You interview them and choose, then pick a subscription or a private placement.</li></ol>" +
+        (fee ? '<p><a class="btn big" href="' + payUrl(d.reqRef, fee, d.fullName, d.phone) + '">Pay ' + R(fee) + " now with Ozow</a></p>" : "") +
+        "<p class='small'>You can see the status on <a href='/account.html'>My account</a>. <a href='/placement-terms.html'>Placement and Subscription Terms</a></p>";
     } else if (d.type === "quote") {
-      html = "<h1>Job sent" + (d.name ? ", " + esc(d.name) : "") + "</h1><p>Your reference: <b>" + esc(d.reqRef || "") + "</b></p><ol><li>We find a vetted tradesperson in your area" + (d.urgent ? ", as fast as we can" : "") + ".</li><li>We contact you on WhatsApp with who it is, their call-out fee and our connection fee. Nothing is passed on until you agree.</li><li>They come out, see the job and give you a quote.</li></ol><p class='small'>You can see the status on <a href='/account.html'>My account</a>.</p>";
+      html = "<h1>Job sent" + (d.name ? ", " + esc(d.name) : "") + "</h1><p>Your reference: <b>" + esc(d.reqRef || "") + "</b></p><ol><li>We find a vetted tradesperson in your area" + (d.urgent ? ", as fast as we can" : "") + ".</li><li>We send you who it is and their call-out fee on WhatsApp, with our " + (QT.feePct || 0) + "% added. Nothing is passed on until you agree.</li><li>They come out, see the job and give you a quote. If you go ahead, we add " + (QT.feePct || 0) + "% to the quote.</li></ol><p class='small'>You can see the status on <a href='/account.html'>My account</a>.</p>";
     } else if (d.type === "business") {
       html = "<h1>Quote request sent</h1><p>We will reply within " + C.confirmHours + " working hours with available workers and a quote.</p>" + resend;
     } else {
@@ -711,12 +719,13 @@
     function sections() {
       var sel = checked(form, "services").map(svc).filter(Boolean);
       var biz = ($('input[name="wtype"]:checked', form) || {}).value === "business";
-      var care = sel.some(function (s) { return s.care; }), trade = sel.some(function (s) { return s.trade; });
+      var care = sel.some(function (s) { return s.care; }), carer = sel.some(function (s) { return s.carer; }), trade = sel.some(function (s) { return s.trade; });
       $("#j-biz").hidden = !biz; $("#j-bname").required = biz;
       $("#j-name-l").textContent = biz ? "Owner or contact person's full name" : "Full name";
-      $("#j-care-f").hidden = !care; $("#j-carewho").required = care; $("#j-careyrs").required = care;
+      $("#j-care-f").hidden = !carer; $("#j-carewho").required = carer; $("#j-careyrs").required = carer;
       $("#j-trade-f").hidden = !trade;
       $$(".care-only", form).forEach(function (el) { el.hidden = !care || (el.classList.contains("upload") && !authOn); });
+      $$(".carer-only", form).forEach(function (el) { el.hidden = !carer || !authOn; });
       $$(".trade-only", form).forEach(function (el) { el.hidden = !trade || !authOn; });
       $$(".biz-only", form).forEach(function (el) { el.hidden = !biz || !authOn; });
       $("#j-careconsent").required = care;
@@ -727,7 +736,7 @@
     function hint() {
       var sel = checked(form, "services").filter(function (id) { return bookable(svc(id)); }), pct = (P.workerPayPct || 70) / 100;
       $("#j-hint").innerHTML = sel.length ? "You earn about: " + sel.map(function (id) { var s = svc(id); return s.label + " " + R(visitPrice(id, 8) * pct) + " for an 8-hour day"; }).join(" &middot; ") + " (plus any transport sponsorship in full)."
-        : checked(form, "services").length ? "Care placements and trade jobs are priced per job: you agree your pay or quote with the client." : "Choose your services to see what you can earn.";
+        : checked(form, "services").length ? "Long-term placements and trade jobs are not paid by the hour: families set a daily rate or monthly pay, and you quote for trade jobs." : "Choose your services to see what you can earn.";
     }
     form.addEventListener("change", hint); hint();
     form.addEventListener("submit", function (e) {
@@ -736,7 +745,7 @@
       if (!sv.length) { alertBox("#j-err", "Please choose at least one service."); return; }
       var v = function (id) { return $(id).value.trim(); };
       var biz = ($('input[name="wtype"]:checked', form) || {}).value === "business";
-      var selS = sv.map(svc).filter(Boolean), care = selS.some(function (s) { return s.care; }), trade = selS.some(function (s) { return s.trade; });
+      var selS = sv.map(svc).filter(Boolean), care = selS.some(function (s) { return s.care; }), carer = selS.some(function (s) { return s.carer; }), trade = selS.some(function (s) { return s.trade; });
       var fields = [["Registering as", biz ? "Business" : "Individual"]];
       if (biz) fields.push(["Business name", v("#j-bname")], ["Company registration number", v("#j-breg")], ["People in team", v("#j-bteam")], ["Website or Facebook", v("#j-blink")]);
       fields = fields.concat([
@@ -747,7 +756,8 @@
         ["Reference 1 name", v("#j-r1n")], ["Reference 1 phone", phone(v("#j-r1p"))],
         ["Reference 2 name", v("#j-r2n")], ["Reference 2 phone", phone(v("#j-r2p"))],
         ["POPIA consent for ID and reference checks", "Yes"], ["Agrees to Worker Terms", "Yes"]]);
-      if (care) fields.push(["Care work", "Yes"], ["Has looked after", v("#j-carewho")], ["Years of care experience", v("#j-careyrs")], ["Live-in", v("#j-livein")], ["First aid", v("#j-firstaid")], ["Consent to police clearance check", "Yes"]);
+      if (care) fields.push(["Care work", "Yes"], ["Consent to police clearance check", "Yes"]);
+      if (carer) fields.push(["Carer", "Yes"], ["Has looked after", v("#j-carewho")], ["Years of care experience", v("#j-careyrs")], ["Live-in", v("#j-livein")], ["First aid", v("#j-firstaid")]);
       if (trade) fields.push(["Trade work", "Yes"], ["Call-out fee", v("#j-callout")], ["Qualifications", v("#j-quals")]);
       var done = function () { showThanks(form, { type: "join", name: v("#j-name").split(" ")[0], care: care }); };
       if (!authOn) { sendEmail(form, "New Worker Registration - PhandaHands", fields, "#j-err", done); return; }
@@ -826,43 +836,64 @@
   }
   function initCare() {
     var form = $("#care");
-    var KID = ["Cooking for the children", "School and activity lifts", "Homework help", "Light housework", "Children's laundry", "Overnight care"];
-    var ELD = ["Bathing and dressing", "Medication reminders", "Meals", "Walks and exercise", "Light housework", "Doctor's visits", "Company and conversation", "Overnight care"];
-    $("#c-kidtasks").innerHTML = checks("ktasks", KID);
-    $("#c-eldtasks").innerHTML = checks("etasks", ELD);
-    $("#c-arr").innerHTML = opts((C.care || {}).arrangements || [], "", "Choose arrangement");
+    var TASKS = {
+      housekeeper: ["Laundry and ironing", "Cooking", "Help with the children", "Pet care", "Live-in"],
+      nanny: ["Cooking for the children", "School and activity lifts", "Homework help", "Light housework", "Children's laundry", "Overnight care"],
+      eldercare: ["Bathing and dressing", "Medication reminders", "Meals", "Walks and exercise", "Light housework", "Doctor's visits", "Company and conversation", "Overnight care"]
+    };
+    $("#c-housetasks").innerHTML = checks("htasks", TASKS.housekeeper);
+    $("#c-kidtasks").innerHTML = checks("ktasks", TASKS.nanny);
+    $("#c-eldtasks").innerHTML = checks("etasks", TASKS.eldercare);
+    $("#c-arr").innerHTML = opts(CARE.arrangements || [], "", "Choose arrangement");
     $("#c-days").innerHTML = checks("cdays", DAYS);
     $("#c-suburb").innerHTML = opts(allSuburbs(), "", "Choose suburb");
     $("#c-lang").innerHTML = opts(C.languages || [], "", "No preference");
     var wid = qs("worker"), worker = null;
     function type() { return ($('input[name="ctype"]:checked', form) || {}).value || "nanny"; }
+    function minRate(t) { return (CARE.minDailyRate || {})[t] || 0; }
     function sync() {
-      var t = type();
-      $("#c-kids").hidden = t !== "nanny"; $("#c-elder").hidden = t !== "eldercare";
-      $("#c-fee").innerHTML = "<b>Your placement fee</b><p>" + (C.care && C.care.placementFee ? "The PhandaHands " + esc(feeText("care")) + ". You agree the carer's monthly pay with them." : "We confirm the PhandaHands placement fee in your quote, before you commit. You agree the carer's monthly pay with them.") + "</p>";
+      var t = type(), m = $("#c-model").value, min = minRate(t);
+      $("#c-house").hidden = t !== "housekeeper"; $("#c-kids").hidden = t !== "nanny"; $("#c-elder").hidden = t !== "eldercare";
+      $("#c-rate-f").hidden = m !== "subscription"; $("#c-rate").required = m === "subscription"; $("#c-rate").min = min || 0;
+      $("#c-budget-f").hidden = m === "subscription";
+      $("#c-rate-hint").textContent = (min ? "At least " + R(min) + " a day for a " + CARE_LABEL[t].toLowerCase() + ". " : "") + "All of it goes to them. PhandaHands takes no cut.";
+      var place = (CARE.placementFees || {})[t];
+      var lines = [["Initiation fee", "to start, not refundable", R(CARE.initiationFee || 0)]];
+      if (m === "subscription") lines.push(["Subscription", "once you have chosen your candidate", R(CARE.subscriptionMonthly || 0) + " a month"]);
+      else if (m === "private") lines.push(["Private placement fee", CARE_LABEL[t].toLowerCase() + ", once-off, once you have chosen your candidate", R(place || 0)]);
+      else lines.push(["Then either", "subscription, or a once-off private placement fee", R(CARE.subscriptionMonthly || 0) + " a month or " + R(place || 0)]);
+      $("#c-fee").innerHTML = '<div class="card">' + lines.map(function (l) {
+        return '<div class="eline"><span>' + esc(l[0]) + ' <span class="small">(' + esc(l[1]) + ")</span></span><b>" + esc(l[2]) + "</b></div>";
+      }).join("") + '<p class="small">You pay only the ' + R(CARE.initiationFee || 0) + " initiation fee now. " + (m === "private" ? "With a private placement you become the employer: UIF, COIDA and an employment contract are your responsibility." : m === "subscription" ? "Your daily rate is paid through PhandaHands and goes to your candidate in full." : "You decide after the interviews.") + "</p></div>";
     }
-    form.addEventListener("change", sync); sync();
-    if (qs("type") === "eldercare") { $('input[name="ctype"][value="eldercare"]', form).checked = true; sync(); }
+    form.addEventListener("change", sync); form.addEventListener("input", sync);
+    var pre = qs("type");
+    if (pre && TASKS[pre]) $('input[name="ctype"][value="' + pre + '"]', form).checked = true;
+    sync();
     if (wid) loadWorkers().then(function (all) {
       worker = all.filter(function (x) { return x.id === wid; })[0];
       if (worker) {
         $("#c-worker").innerHTML = '<div class="card wsel">' + avatar(worker) + "<div><b>" + esc(worker.firstName) + "</b><br>" + stars(worker) + "</div></div>";
-        if (worker.services.indexOf("eldercare") > -1 && worker.services.indexOf("nanny") < 0) { $('input[name="ctype"][value="eldercare"]', form).checked = true; sync(); }
+        var first = ["nanny", "eldercare", "housekeeper"].filter(function (x) { return worker.services.indexOf(x) > -1; })[0];
+        if (first) { $('input[name="ctype"][value="' + first + '"]', form).checked = true; sync(); }
       }
     });
     gateForm(form, $("#c-gate"), here(), "Create a free account or sign in first. It keeps your family's details private and lets you follow your request.").then(function (a) { fillMe(a, "c"); });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
-      var v = function (id) { return $(id).value.trim(); }, t = type(), days = checked(form, "cdays");
-      if (!days.length) { alertBox("#c-err", "Please choose the days you need a carer."); return; }
-      var fields = [["Care needed", t === "nanny" ? "Nanny" : "Elderly care"], ["Carer asked for", worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"]];
-      if (t === "nanny") fields.push(["Number of children", v("#c-nkids")], ["Ages", v("#c-ages")], ["Also do", checked(form, "ktasks").join(", ")]);
+      var v = function (id) { return $(id).value.trim(); }, t = type(), days = checked(form, "cdays"), m = v("#c-model"), mo = $("#c-model");
+      if (!days.length) { alertBox("#c-err", "Please choose the days you need them."); return; }
+      if (m === "subscription" && (parseFloat(v("#c-rate")) || 0) < minRate(t)) { alertBox("#c-err", "The daily rate for a " + CARE_LABEL[t].toLowerCase() + " must be at least " + R(minRate(t)) + "."); return; }
+      var fields = [["Care needed", CARE_LABEL[t]], ["Candidate asked for", worker ? worker.firstName + " (" + worker.id + ")" : "Please match me"]];
+      if (t === "housekeeper") fields.push(["Home size", v("#c-hsize")], ["Also do", checked(form, "htasks").join(", ")]);
+      else if (t === "nanny") fields.push(["Number of children", v("#c-nkids")], ["Ages", v("#c-ages")], ["Also do", checked(form, "ktasks").join(", ")]);
       else fields.push(["Age", v("#c-eage")], ["Mobility", v("#c-mobility")], ["Help with", checked(form, "etasks").join(", ")], ["Health needs", v("#c-health")]);
       fields = fields.concat([["Arrangement", v("#c-arr")], ["Days", days.join(", ")], ["Hours", v("#c-hours")], ["Start date", ddmmyyyy(v("#c-start"))],
         ["How long", v("#c-length")], ["Suburb", v("#c-suburb")], ["Area", regionOf(v("#c-suburb"))], ["Language", v("#c-lang")], ["Must have", checked(form, "musts").join(", ")],
-        ["Monthly pay in mind", v("#c-budget")], ["Notes", v("#c-notes")], ["Name", v("#c-name")], ["Phone (WhatsApp)", phone(v("#c-phone"))], ["Email", v("#c-email")],
-        ["Placement fee", C.care && C.care.placementFee ? R(C.care.placementFee) : "To be confirmed in quote"]]);
-      submitRequest(form, "care", fields, "#c-err", "New Care Request (" + (t === "nanny" ? "Nanny" : "Elderly care") + ") - PhandaHands", { type: "care", name: v("#c-name").split(" ")[0] });
+        ["Employment model", mo.options[mo.selectedIndex].text], ["Daily rate (subscription)", m === "subscription" ? R(parseFloat(v("#c-rate"))) : ""], ["Monthly pay in mind", m === "subscription" ? "" : v("#c-budget")],
+        ["Notes", v("#c-notes")], ["Name", v("#c-name")], ["Phone (WhatsApp)", phone(v("#c-phone"))], ["Email", v("#c-email")],
+        ["Initiation fee due", R(CARE.initiationFee || 0)], ["Placement fee for this role", R((CARE.placementFees || {})[t] || 0)], ["Agrees to Placement and Subscription Terms", "Yes"]]);
+      submitRequest(form, "care", fields, "#c-err", "New Placement Request (" + CARE_LABEL[t] + ") - PhandaHands", { type: "care", name: v("#c-name").split(" ")[0], phone: phone(v("#c-phone")), fullName: v("#c-name") });
     });
   }
   function initQuote() {
@@ -871,6 +902,7 @@
     $("#q-urgency").innerHTML = opts(((C.quotes || {}).urgency || []).map(function (u) { return { v: u.id, l: u.label }; }), "week");
     $("#q-suburb").innerHTML = opts(allSuburbs(), "", "Choose suburb");
     var wid = qs("worker");
+    $("#q-example").textContent = "Example: a " + R(350) + " call-out fee and a " + R(10000) + " quote means " + Rc(quoteFee(350) + quoteFee(10000)) + " to PhandaHands (" + Rc(quoteFee(350)) + " + " + Rc(quoteFee(10000)) + ").";
     function msg(cls, text) { var m = $("#q-photo-msg"); m.className = "up-msg " + cls; m.textContent = text; }
     function list() {
       $("#q-photos").innerHTML = photos.map(function (p) { return '<li>' + esc(p.name) + ' <button type="button" class="btn ghost small" data-rm="' + esc(p.id) + '">Remove</button></li>'; }).join("");
@@ -901,7 +933,7 @@
       var fields = [["Trade", tr === "other" ? "Something else" : svcLabel(tr)], ["Tradesperson asked for", wid || "Please match me"], ["How soon", u.options[u.selectedIndex].text],
         ["Job description", v("#q-desc")], ["Budget", v("#q-budget")], ["Materials", v("#q-materials")], ["Suburb", v("#q-suburb")], ["Area", regionOf(v("#q-suburb"))],
         ["Street address", v("#q-address")], ["Best time to visit", v("#q-when")], ["Name", v("#q-name")], ["Phone (WhatsApp)", phone(v("#q-phone"))], ["Email", v("#q-email")],
-        ["Connection fee", C.quotes && C.quotes.connectionFee ? feeText("quote") : "To be confirmed before the job is passed on"]];
+        ["PhandaHands fee", (QT.feePct || 0) + "% of the call-out fee and " + (QT.feePct || 0) + "% of the final quote, paid by the client on top"]];
       submitRequest(form, "quote", fields, "#q-err", "New Quote Job (" + fields[0][1] + (u.value === "emergency" ? ", EMERGENCY" : "") + ") - PhandaHands", { type: "quote", name: v("#q-name").split(" ")[0], urgent: u.value === "emergency" });
     });
   }

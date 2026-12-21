@@ -472,7 +472,7 @@ async function adminRequestUpdate(request, env) {
   const row = await env.DB.prepare("SELECT kind, admin FROM requests WHERE id = ?").bind(str(b.id, 40)).first();
   if (!row) return json({ ok: false, error: "Not found" }, 404);
   const admin = JSON.parse(row.admin || "{}");
-  ["linked", "callout", "quote", "fee", "note"].forEach((k) => { if (k in b) admin[k] = str(b[k], 500); });
+  ["linked", "callout", "quote", "fee", "note", "model"].forEach((k) => { if (k in b) admin[k] = str(b[k], 500); });
   let status = null;
   if (b.status) { if (!REQ_STATUS[row.kind].includes(b.status)) return json({ ok: false, error: "Bad status" }, 400); status = b.status; }
   await env.DB.prepare("UPDATE requests SET admin = ?, status = COALESCE(?, status) WHERE id = ?").bind(JSON.stringify(admin), status, str(b.id, 40)).run();
