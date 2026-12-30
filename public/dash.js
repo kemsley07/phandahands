@@ -360,7 +360,9 @@
       var S = { pending: "Pending", paid: "Paid", failed: "Failed", abandoned: "Abandoned", cancelled: "Cancelled" };
       el.innerHTML = '<p class="small">Clients pay ' + R(X.fee) + " through Payfast to unlock a worker&#39;s contact details. A client who paid another way (or deserves a free one) can be given an unlock below.</p>" +
         (X.unlocks.length ? '<div class="card"><table class="tbl"><tr><th>Client and worker</th><th>Status</th><th></th></tr>' + X.unlocks.map(function (u) {
-          return "<tr><td>" + esc(u.account.name || "-") + '<br><span class="small">' + esc(u.account.email || "") + " &rarr; " + esc(u.worker) + " &middot; " + esc(u.id) + " &middot; " + esc(when(u.created_at)) + "</span></td><td>" + esc(S[u.status] || u.status) + (u.amount ? " " + R(u.amount) : "") + (u.provider_ref ? '<br><span class="small">' + esc(u.provider_ref) + "</span>" : "") + "</td><td>" +
+          return "<tr><td>" + esc(u.account.name || "-") + '<br><span class="small">' + esc(u.account.email || "") + " &rarr; " + esc(u.worker) + " &middot; " + esc(u.id) + " &middot; " + esc(when(u.created_at)) + "</span>" +
+            (u.area || u.service || u.phone ? '<br><span class="small">' + esc([u.service, u.area, u.phone].filter(Boolean).join(" &middot; ")) + "</span>" : "") +
+            (u.notified === 1 ? '<br><span class="small">Worker told to expect the call</span>' : u.notified === 2 ? '<br><span class="small err">Worker isn&#39;t on PhandaHands chat: let them know this client will call</span>' : "") + "</td><td>" + esc(S[u.status] || u.status) + (u.amount ? " " + R(u.amount) : "") + (u.provider_ref ? '<br><span class="small">' + esc(u.provider_ref) + "</span>" : "") + "</td><td>" +
             (u.status === "paid" ? "" : '<button type="button" class="btn small ghost u-act" data-a="paid" data-id="' + esc(u.id) + '">Mark paid</button>') + "</td></tr>";
         }).join("") + "</table></div>" : "<p>No unlocks yet.</p>") +
         "<h3>PhandaHands Plus</h3>" + (X.memberships.length ? '<div class="card"><table class="tbl"><tr><th>Member</th><th>Status</th></tr>' + X.memberships.map(function (m) {
