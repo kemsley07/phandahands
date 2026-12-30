@@ -55,7 +55,7 @@ window.PH_CONFIG = {
     { id: "labour", label: "General labour", price: [150, 44], hours: 8 },
     { id: "moving", label: "Moving help", price: [150, 50], hours: 4 },
     { id: "painting", label: "Painting", price: [180, 55], hours: 8 },
-    { id: "handyman", label: "Handyman", price: [200, 60], hours: 4 },
+    { id: "handyman", label: "Handyperson and repairs", price: [200, 60], hours: 4 },
     { id: "promoter", label: "Promoter", price: [150, 50], hours: 8, businessOnly: true }, // businessOnly: business quote form only
     // Long-term placements through /care.html (fees in "care" below). Extra checks: police clearance, and first aid for nannies.
     { id: "housekeeper", label: "Full-time housekeeper", care: true },
@@ -117,8 +117,8 @@ window.PH_CONFIG = {
     { slug: "painters-pietermaritzburg", label: "Painters in Pietermaritzburg" },
     { slug: "gardeners-hillcrest", label: "Gardeners in Hillcrest" },
     { slug: "gardeners-pietermaritzburg", label: "Gardeners in Pietermaritzburg" },
-    { slug: "handyman-umhlanga", label: "Handyman in Umhlanga" },
-    { slug: "handyman-margate", label: "Handyman in Margate" }
+    { slug: "handyman-umhlanga", label: "Handyperson in Umhlanga" },
+    { slug: "handyman-margate", label: "Handyperson in Margate" }
   ],
 
   // Contact unlock: clients pay this once per worker to see the worker's name and phone number. The amount actually charged

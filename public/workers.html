@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Find a worker | PhandaHands</title>
-<meta name="description" content="Browse vetted, independent cleaners, painters, gardeners and handymen in Durban, Pietermaritzburg and the KZN South Coast.">
+<title>Request a worker | PhandaHands</title>
+<meta name="description" content="Browse vetted, independent cleaners, painters, gardeners and handypeople in Durban, Pietermaritzburg and the KZN South Coast.">
 <link rel="canonical" href="https://phandahands.co.za/workers.html">
 <meta name="theme-color" content="#1F5C3A">
 <link rel="icon" href="/logo.svg?v=3" type="image/svg+xml">
@@ -13,17 +13,19 @@
 <body data-page="workers">
 <header id="hdr"></header>
 <main class="wrap">
-<h1>Find a worker</h1>
-<p class="muted">Every worker is ID- and reference-checked. Search, pick the one you like, and pay a once-off <b data-c="unlock.fee" data-fmt="r">R50</b> to unlock their name and phone number. Then you agree the work directly.</p>
-<form id="filters" class="filters" onsubmit="return false">
-<div class="f f-q"><label for="f-q">Search</label><input id="f-q" type="search" placeholder="e.g. ironing, Hilton, isiZulu" autocomplete="off"></div>
+<h1>Request a worker</h1>
+<p class="muted">Every worker is ID- and reference-checked. Pick a worker near you, pay a once-off <b data-c="unlock.fee" data-fmt="r">R50</b>, and we send you their name and phone number and let them know to expect your call. You agree the days, hours and pay directly.</p>
+<ol class="flow"><li>Sign up</li><li>Select your area</li><li>Choose a service</li><li>Choose a worker</li><li>Pay <span data-c="unlock.fee" data-fmt="r">R50</span></li><li>Get their number</li></ol>
+<div id="w-gate"></div>
+<form id="filters" class="filters" onsubmit="return false" hidden>
+<div class="f"><label for="f-area">Your area</label><select id="f-area"></select></div>
 <div class="f"><label for="f-service">Service</label><select id="f-service"></select></div>
-<div class="f"><label for="f-area">Area</label><select id="f-area"></select></div>
-<div class="f"><label for="f-day">Available</label><select id="f-day"></select></div>
-<label class="chk five-only"><input type="checkbox" id="f-five"> 5-star workers only <a href="/plus.html" class="small">(free unlocks with Plus)</a></label>
+<div class="f f-q"><label for="f-q">Search <span class="req">(optional)</span></label><input id="f-q" type="search" placeholder="e.g. ironing, isiZulu" autocomplete="off"></div>
+<div class="f"><label for="f-day">Available <span class="req">(optional)</span></label><select id="f-day"></select></div>
+<label class="chk five-only"><input type="checkbox" id="f-five"> 5-star workers only <a href="/plus.html" class="small">(free with Plus)</a></label>
 </form>
 <p id="count" class="small"></p>
-<div id="results" class="grid two"><p>Loading workers...</p></div>
+<div id="results" class="grid two"></div>
 <div class="card guarantee"><b>PhandaHands Guarantee:</b> every worker is ID- and reference-checked before joining, and we keep a record of every job they have done through PhandaHands, so you know who you are booking. <a href="/faq.html">Learn more</a></div>
 </main>
 <footer id="ftr"></footer>

@@ -449,6 +449,7 @@
     if (w.fromSite) return w.reviewCount ? '<span class="stars">&#9733; ' + Number(w.rating || 0).toFixed(1) + "</span> &middot; " + w.reviewCount + " review" + (w.reviewCount === 1 ? "" : "s") : '<span class="badge">New on PhandaHands</span>';
     return '<span class="stars">&#9733; ' + Number(w.rating || 0).toFixed(1) + "</span> &middot; " + (w.jobs || 0) + " PhandaHands jobs";
   }
+  var pick = {}; // the area and service the client chose on Request a worker
   function card(w) {
     return '<article class="card worker">' +
       '<div class="wtop">' + avatar(w) + "<div><h3>" + esc(w.firstName) + "</h3><div class='small'>" + stars(w) + "</div>" +
@@ -456,7 +457,7 @@
       '<p class="small"><b>Services:</b> ' + esc(w.services.map(svcLabel).join(", ")) + ((w.skills || []).length ? "<br><b>Skills:</b> " + esc(w.skills.join(", ")) : "") + "<br><b>Areas:</b> " + esc(w.areas.join(", ")) +
       "<br><b>Experience:</b> " + esc(w.experienceYears) + " yrs &middot; <b>Languages:</b> " + esc(w.languages.join(", ")) + "</p>" +
       "<p>" + esc(w.bio) + "</p>" +
-      '<div class="row">' + (wantsContact(w) ? '<a class="btn" href="/worker.html?id=' + encodeURIComponent(w.id) + '#unlock">Request this worker</a>'
+      '<div class="row">' + (wantsContact(w) ? '<a class="btn" href="/worker.html?id=' + encodeURIComponent(w.id) + (pick.area ? "&area=" + encodeURIComponent(pick.area) : "") + (pick.service ? "&service=" + encodeURIComponent(pick.service) : "") + '#unlock">Request this worker</a>'
         : '<a class="btn" href="' + requestHref(w) + '">' + (isCare(w) ? "Request " + esc(w.firstName) : isTrade(w) ? "Get a quote" : "Request this worker") + "</a>") +
       '<a class="btn ghost" href="/worker.html?id=' + encodeURIComponent(w.id) + '">View profile</a></div></article>';
   }
@@ -472,30 +473,41 @@
       return (b.featured ? 1 : 0) - (a.featured ? 1 : 0) || (b.rating || 0) - (a.rating || 0) || (b.jobs || 0) - (a.jobs || 0);
     });
   }
+  /* Request a worker: sign up, select area, choose service, choose worker (then pay on their profile). */
   function initWorkers() {
-    var f = $("#filters"), out = $("#results");
-    $("#f-service").innerHTML = opts((C.services || []).filter(function (s) { return !s.businessOnly; }).map(function (s) { return { v: s.id, l: s.label }; }), qs("service"), "Any service");
-    $("#f-area").innerHTML = opts(allSuburbs(), qs("area"), "Any area");
+    var f = $("#filters"), out = $("#results"), gate = $("#w-gate");
+    $("#f-service").innerHTML = opts((C.services || []).filter(function (s) { return !s.businessOnly; }).map(function (s) { return { v: s.id, l: s.label }; }), qs("service"), "Choose a service");
+    $("#f-area").innerHTML = opts(allSuburbs(), qs("area"), "Choose your area");
     $("#f-day").innerHTML = opts(DAYS, "", "Any day");
-    if ($("#f-q") && qs("q")) $("#f-q").value = qs("q");
-    if ($("#f-five") && qs("five")) $("#f-five").checked = true;
+    if (qs("q")) $("#f-q").value = qs("q");
+    if (qs("five")) $("#f-five").checked = true;
+    AUTH.then(function (a) {
+      if (a.on && !a.user) {
+        var back = "/workers.html" + location.search;
+        gate.innerHTML = '<div class="card hl"><h2>Step 1: sign up</h2><p>Create your free account to request a worker. It takes less than a minute, and we bring you straight back here.</p>' +
+          '<a class="btn big" href="' + signinUrl("client", back) + '">Sign up or sign in</a></div>';
+        return;
+      }
+      f.hidden = false; run();
+    });
     function run() {
+      var s = $("#f-service").value, a = $("#f-area").value, d = $("#f-day").value, q = $("#f-q").value.trim().toLowerCase();
+      pick = { area: a, service: s };
+      var u = new URL(location.href); ["area", "service"].forEach(function (k) { if (pick[k]) u.searchParams.set(k, pick[k]); else u.searchParams.delete(k); }); history.replaceState(null, "", u.pathname + u.search);
+      if (!a || !s) { $("#count").textContent = ""; out.innerHTML = '<div class="card"><p>' + (!a ? "Choose your area" : "Now choose a service") + " to see the workers who can help you.</p></div>"; return; }
       loadWorkers().then(function (all) {
-        var s = $("#f-service").value, a = $("#f-area").value, d = $("#f-day").value, q = ($("#f-q") ? $("#f-q").value : "").trim().toLowerCase();
         var list = sortWorkers(all.filter(function (w) {
-          var hay = [w.firstName, w.bio, w.services.map(svcLabel).join(" "), (w.skills || []).join(" "), w.areas.join(" "), (w.languages || []).join(" ")].join(" ").toLowerCase();
-          return (!q || q.split(/\s+/).every(function (t) { return hay.indexOf(t) > -1; })) &&
-            (!($("#f-five") && $("#f-five").checked) || isFive(w)) &&
-            (!s || w.services.indexOf(s) > -1) &&
-            (!a || w.areas.indexOf(a) > -1 || w.areas.indexOf(regionOf(a)) > -1) &&
-            (!d || (w.days || []).indexOf(d) > -1);
+          var hay = [w.firstName, w.bio, w.services.map(svcLabel).join(" "), (w.skills || []).join(" "), (w.languages || []).join(" ")].join(" ").toLowerCase();
+          return w.services.indexOf(s) > -1 && (w.areas.indexOf(a) > -1 || w.areas.indexOf(regionOf(a)) > -1) &&
+            (!q || q.split(/\s+/).every(function (t) { return hay.indexOf(t) > -1; })) &&
+            (!$("#f-five").checked || isFive(w)) && (!d || (w.days || []).indexOf(d) > -1);
         }));
-        $("#count").textContent = list.length + (list.length === 1 ? " worker" : " workers") + " available";
+        $("#count").textContent = list.length + (list.length === 1 ? " worker" : " workers") + " for " + svcLabel(s) + " in " + a;
         out.innerHTML = list.length ? list.map(card).join("") :
-          '<div class="card"><p>No workers match those filters yet. Tell us what you need and we will find someone.</p><a class="btn" href="/account.html?tab=messages">Message the PhandaHands team</a></div>';
+          '<div class="card"><p>No one for ' + esc(svcLabel(s)) + " in " + esc(a) + ' yet. Tell us what you need and we will find someone.</p><a class="btn" href="/account.html?tab=messages">Message the PhandaHands team</a></div>';
       }).catch(function () { out.innerHTML = '<p class="card">Could not load workers. Please refresh.</p>'; });
     }
-    f.addEventListener("input", run); f.addEventListener("change", run); run();
+    f.addEventListener("input", run); f.addEventListener("change", run);
   }
   function initProfile() {
     var id = qs("id"), box = $("#profile");
@@ -523,7 +535,7 @@
       : st === "pending" ? '<p class="small">Your payment is still being confirmed by the bank. Refresh this page in a minute.</p>'
       : st === "failed" ? '<p class="err">The payment didn&#39;t go through. You can try again.</p>' : "";
     AUTH.then(function (a) {
-      var pitch = "<h2>Request " + esc(w.firstName) + "</h2><p>Pay a once-off <b>" + feeTxt + "</b> to get " + esc(w.firstName) + "&#39;s name and phone number, and message them on PhandaHands. You contact " + esc(w.firstName) + " yourself and agree the days, the hours and the pay directly.</p>";
+      var pitch = "<h2>Request " + esc(w.firstName) + "</h2><p>Pay a once-off <b>" + feeTxt + "</b> and we send you " + esc(w.firstName) + "&#39;s name and phone number straight away, and let " + esc(w.firstName) + " know to expect your call. You agree the days, the hours and the pay directly.</p>";
       if (a.on && !a.user) {
         el.innerHTML = pitch + '<a class="btn big" href="' + signinUrl("client", "/worker.html?id=" + encodeURIComponent(w.id) + "#unlock") + '">Sign in to request ' + esc(w.firstName) + "</a>";
         return;
@@ -542,13 +554,21 @@
         }
         var free = j.plus && j.fiveStar, goTxt = free ? "Request " + w.firstName + " free with Plus" : "Request " + w.firstName + ": " + feeTxt;
         if (st === "pending" && (el._polled = (el._polled || 0) + 1) <= 10) { el.innerHTML = note; setTimeout(function () { unlockBox(el, w); }, 3000); return; }
-        el.innerHTML = (st === "pending" ? "" : note) + pitch + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">' + goTxt + '</button>' +
+        var myAreas = w.areas.filter(function (x) { return allSuburbs().indexOf(x) > -1; });
+        (C.regions || []).forEach(function (r) { if (w.areas.indexOf(r.name) > -1) r.suburbs.forEach(function (x) { if (myAreas.indexOf(x) < 0) myAreas.push(x); }); });
+        var form = '<div class="two-col"><div class="f"><label for="ul-area">Your area</label><select id="ul-area">' + opts(myAreas, qs("area") || "", "Choose your area") + '</select></div>' +
+          '<div class="f"><label for="ul-svc">Service</label><select id="ul-svc">' + opts(w.services.map(function (x) { return { v: x, l: svcLabel(x) }; }), qs("service") || (w.services.length === 1 ? w.services[0] : ""), "Choose a service") + "</select></div></div>" +
+          '<div class="f"><label for="ul-phone">Your phone number</label><input id="ul-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="082 123 4567"><p class="small">We tell ' + esc(w.firstName) + " to expect your call from this number.</p></div>";
+        el.innerHTML = (st === "pending" ? "" : note) + pitch + form + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">' + goTxt + '</button>' +
           (free ? '<p class="small">' + esc(w.firstName) + " is a 5-star worker, so your PhandaHands Plus covers this unlock.</p>"
             : (j.fiveStar ? '<p class="small"><b>' + esc(w.firstName) + ' is a 5-star worker.</b> With <a href="/plus.html">PhandaHands Plus</a> (' + R(j.plusFee || plusFee()) + " a month) you request 5-star workers with one tap and no fee.</p>" : "") +
               '<p class="small">Pay by card, instant EFT or Google Pay through Payfast. Once-off, for this worker only. See <a href="/terms.html#unlock">how unlocking works</a>.</p>');
         $("#ul-go").addEventListener("click", function () {
-          var b = $("#ul-go"); b.disabled = true; b.textContent = free ? "Unlocking..." : "Opening secure payment...";
-          api("/api/unlock/start", { worker: w.id }).then(function (r) {
+          var ar = $("#ul-area").value, sv = $("#ul-svc").value, ph = $("#ul-phone").value.trim();
+          if (!ar || !sv) { alertBox("#ul-err", "Please choose your area and the service you need."); return; }
+          if (ph.replace(/[^0-9]/g, "").length < 9) { alertBox("#ul-err", "Please enter your phone number, so " + w.firstName + " knows it's you when you call."); return; }
+          var b = $("#ul-go"); b.disabled = true; b.textContent = free ? "Requesting..." : "Opening secure payment...";
+          api("/api/unlock/start", { worker: w.id, area: ar, service: svcLabel(sv), phone: phone(ph) }).then(function (r) {
             if (r.paid) location.replace("/worker.html?id=" + encodeURIComponent(w.id) + "&unlock=paid#unlock");
             else goPay(r);
           }).catch(function (e) { b.disabled = false; b.textContent = goTxt; alertBox("#ul-err", e.message); });

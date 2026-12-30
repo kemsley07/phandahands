@@ -134,6 +134,8 @@ export async function schema(env) {
     // Contact unlocks: a client pays the fee once per worker.
     env.DB.prepare("CREATE TABLE IF NOT EXISTS unlocks (id TEXT PRIMARY KEY, user_id TEXT, worker_id TEXT, amount INTEGER, status TEXT, provider TEXT, provider_ref TEXT, created_at INTEGER, paid_at INTEGER)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS unlocks_user ON unlocks(user_id, worker_id)"),
+    // What the client asked for (area, service) and the number they'll call from, used to tell the worker to expect the call.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS unlock_meta (id TEXT PRIMARY KEY, area TEXT, service TEXT, phone TEXT, notified INTEGER DEFAULT 0)"),
     // Chat: client <-> worker (after an unlock) and anyone <-> the PhandaHands team (kind = support).
     env.DB.prepare("CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, kind TEXT, client_id TEXT, worker_id TEXT, worker_user_id TEXT, created_at INTEGER, last_at INTEGER, last_preview TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT, sender_id TEXT, sender_role TEXT, body TEXT, created_at INTEGER)"),

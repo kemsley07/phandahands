@@ -13,7 +13,9 @@ export const UPDATES = [
       "The old Plus (no service fee on 4 bookings, joined on WhatsApp) is gone. Admin shows Plus members and money, and can give a month by hand.",
       "Payments moved from Paystack to Payfast, which offers Google Pay.",
       "Request this worker now gets the client the worker's number (R50, or free with Plus for 5-star workers): no service or hours to choose; client and worker arrange the work themselves.",
-      "Workers list their skills when they sign up; skills show on profiles and in search."
+      "Workers list their skills when they sign up; skills show on profiles and in search.",
+      "Request a worker runs in steps: sign up, select area, choose service, choose worker, pay R50, get the number. The worker gets a PhandaHands message to expect the client's call.",
+      "Service names are gender-neutral (Handyperson instead of Handyman)."
     ]
   },
   {

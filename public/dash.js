@@ -194,7 +194,7 @@
             '<button type="button" class="btn small ghost go-rev" data-w="' + esc(x.worker) + '">Review</button>' +
             (hired[x.worker] ? "" : '<button type="button" class="btn small ghost go-hire" data-w="' + esc(x.worker) + '">Hired full time</button>') +
             '<a class="btn small ghost" href="/worker.html?id=' + encodeURIComponent(x.worker) + '">Profile</a></div></div>';
-        }).join("") : '<div class="card"><p>You haven&#39;t unlocked anyone yet. Find a worker, open their profile and tap Unlock contact.</p><a class="btn" href="/workers.html">Find a worker</a></div>');
+        }).join("") : '<div class="card"><p>You haven&#39;t unlocked anyone yet. Find a worker, open their profile and tap Request this worker.</p><a class="btn" href="/workers.html">Find a worker</a></div>');
       $$(".go-msg", el).forEach(function (b) { b.addEventListener("click", function () { var w = b.getAttribute("data-w"); chatStarted = false; pane(box, "messages").innerHTML = ""; history.replaceState(null, "", "/account.html?tab=messages&worker=" + encodeURIComponent(w)); clickTab("messages", w); }); });
       $$(".go-rev", el).forEach(function (b) { b.addEventListener("click", function () { clickTab("review"); var f = box.querySelector('.rev[data-w="' + b.getAttribute("data-w") + '"]'); if (f) f.scrollIntoView({ block: "center" }); }); });
       $$(".go-hire", el).forEach(function (b) { b.addEventListener("click", function () { clickTab("hired"); var s = $("#hire-w"); if (s) { s.value = b.getAttribute("data-w"); s.focus(); } }); });

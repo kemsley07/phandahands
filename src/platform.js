@@ -139,7 +139,10 @@ async function payNotify(request, env) {
   if (status === "COMPLETE") {
     if (Math.abs(parseFloat(data.amount_gross) - row.amount) > 0.01) { console.log("Payfast ITN amount mismatch", id, data.amount_gross); return new Response("amount", { status: 400 }); }
     if (table === "memberships") await grantMonth(env, id, "payfast " + str(data.pf_payment_id, 40));
-    else await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), "payfast " + str(data.pf_payment_id, 40), id).run();
+    else {
+      await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), "payfast " + str(data.pf_payment_id, 40), id).run();
+      await notifyWorker(request, env, id);
+    }
   } else if (status === "CANCELLED" || status === "FAILED") {
     await env.DB.prepare("UPDATE " + table + " SET status = ? WHERE id = ? AND status = 'pending'").bind(status === "FAILED" ? "failed" : "cancelled", id).run();
   }
@@ -184,6 +187,29 @@ async function profilePhoto(env, wid) {
 }
 
 /* ---------- contact unlock ---------- */
+function cleanPhone(v) { return str(v, 20).replace(/[^0-9+ ]/g, "").trim(); }
+async function saveMeta(env, id, b) {
+  await env.DB.prepare("INSERT OR REPLACE INTO unlock_meta (id, area, service, phone, notified) VALUES (?, ?, ?, ?, 0)").bind(id, str(b.area, 60), str(b.service, 40), cleanPhone(b.phone)).run();
+}
+/* Once an unlock is paid: tell the worker in their PhandaHands Messages who will call, from where and for what. Runs once per unlock. */
+async function notifyWorker(request, env, id) {
+  const m = await env.DB.prepare("SELECT um.*, un.worker_id, un.user_id, u.name FROM unlock_meta um JOIN unlocks un ON un.id = um.id LEFT JOIN users u ON u.id = un.user_id WHERE um.id = ? AND um.notified = 0 AND un.status = 'paid'").bind(id).first();
+  if (!m) return;
+  await env.DB.prepare("UPDATE unlock_meta SET notified = 1 WHERE id = ?").bind(id).run();
+  const p = await env.DB.prepare("SELECT user_id, public FROM profiles WHERE worker_id = ?").bind(m.worker_id).first();
+  if (!p || !p.user_id) { await env.DB.prepare("UPDATE unlock_meta SET notified = 2 WHERE id = ?").bind(id).run(); return; } // 2 = worker not on PhandaHands chat: the team tells them
+  const first = parse(p.public, {}).firstName || "there", client = String(m.name || "A client").trim().split(" ")[0] || "A client";
+  const svc = m.service ? " for " + m.service : "", area = m.area ? " in " + m.area : "";
+  const body = "Hi " + first + ", " + client + svc + area + " has requested you on PhandaHands and has your number. Please expect a call" + (m.phone ? " from " + m.phone : "") + ". You agree the days, hours and pay with them directly.";
+  const now = Date.now();
+  let t = await env.DB.prepare("SELECT id FROM threads WHERE kind = 'support' AND client_id = ?").bind(p.user_id).first();
+  if (!t) { t = { id: ref("TH-") }; await env.DB.prepare("INSERT INTO threads (id, kind, client_id, created_at, last_at) VALUES (?, 'support', ?, ?, ?)").bind(t.id, p.user_id, now, now).run(); }
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO messages (id, thread_id, sender_id, sender_role, body, created_at) VALUES (?, ?, 'system', 'team', ?, ?)").bind(randomId(12), t.id, body, now),
+    env.DB.prepare("UPDATE threads SET last_at = ?, last_preview = ? WHERE id = ?").bind(now, body.slice(0, 80), t.id),
+    env.DB.prepare("INSERT INTO thread_reads (thread_id, reader, read_at) VALUES (?, 'team', ?) ON CONFLICT(thread_id, reader) DO UPDATE SET read_at = excluded.read_at").bind(t.id, now)
+  ]);
+}
 async function contactFor(env, wid) {
   const row = await env.DB.prepare("SELECT public, contact, published FROM profiles WHERE worker_id = ?").bind(wid).first();
   if (!row) return null;
@@ -203,15 +229,20 @@ async function unlockStart(request, env, user) {
   const wid = cleanId(b && b.worker);
   if (!wid) return json({ ok: false, error: "Bad request" }, 400);
   if (await paidUnlock(env, user.id, wid)) return json({ ok: true, paid: true });
+  if (cleanPhone(b.phone).replace(/[^0-9]/g, "").length < 9) return json({ ok: false, error: "Please enter your phone number, so the worker knows it's you when you call." }, 400);
   const c = await contactFor(env, wid);
   if (!c || !(await workerExists(request, env, wid, c.row))) return json({ ok: false, error: "This worker's contact details aren't ready to unlock yet. Please message the PhandaHands team from your dashboard and we will help." }, 409);
   if ((await activePlus(env, user.id)) && (await fiveStar(request, env, wid))) {
-    await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, provider_ref, created_at, paid_at) VALUES (?, ?, ?, 0, 'paid', 'plus', 'PhandaHands Plus', ?, ?)").bind(ref("UL-"), user.id, wid, Date.now(), Date.now()).run();
+    const pid = ref("UL-");
+    await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, provider_ref, created_at, paid_at) VALUES (?, ?, ?, 0, 'paid', 'plus', 'PhandaHands Plus', ?, ?)").bind(pid, user.id, wid, Date.now(), Date.now()).run();
+    await saveMeta(env, pid, b);
+    await notifyWorker(request, env, pid);
     return json({ ok: true, paid: true, plus: true });
   }
   if (!payOn(env)) return json({ ok: false, error: "Online payment for unlocking contacts is being switched on. Please try again soon, or message the PhandaHands team from your dashboard." }, 503);
   const id = ref("UL-"), amount = fee(env);
   await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, created_at) VALUES (?, ?, ?, ?, 'pending', 'payfast', ?)").bind(id, user.id, wid, amount, Date.now()).run();
+  await saveMeta(env, id, b);
   return json({ ok: true, ref: id, ...(await payfastForm(env, request, id, user, amount, "PhandaHands contact unlock", "/api/unlock/return")) });
 }
 async function unlockReturn(request, env) {
@@ -378,7 +409,7 @@ async function adminExtras(request, env, user) {
     q("SELECT COUNT(DISTINCT uid) AS n FROM (SELECT user_id AS uid FROM bookings WHERE created_at > ?1 UNION SELECT user_id FROM requests WHERE created_at > ?1 UNION SELECT user_id FROM unlocks WHERE created_at > ?1)", Date.now() - 30 * 864e5),
     q("SELECT COALESCE(SUM(views),0) AS n FROM pageviews WHERE day >= ? AND path IN ('/workers', '/worker', '/book', '/care', '/quote')", d30),
     q("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS r FROM unlocks WHERE status = 'paid'"),
-    q("SELECT un.id, un.worker_id, un.amount, un.status, un.created_at, un.paid_at, un.provider_ref, u.name, u.email FROM unlocks un LEFT JOIN users u ON u.id = un.user_id ORDER BY un.created_at DESC LIMIT 200"),
+    q("SELECT un.id, un.worker_id, un.amount, un.status, un.created_at, un.paid_at, un.provider_ref, u.name, u.email, um.area, um.service, um.phone, um.notified FROM unlocks un LEFT JOIN users u ON u.id = un.user_id LEFT JOIN unlock_meta um ON um.id = un.id ORDER BY un.created_at DESC LIMIT 200"),
     q("SELECT worker_id, user_id, reg_id, public, contact, photo_id, published, updated_at FROM profiles ORDER BY updated_at DESC LIMIT 500"),
     q("SELECT r.id, r.worker_id, r.stars, r.text, r.status, r.created_at, u.name, u.email FROM reviews r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 200"),
     q("SELECT COUNT(*) AS n FROM threads t LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.reader = 'team' WHERE t.kind = 'support' AND (r.read_at IS NULL OR r.read_at < t.last_at)"),
@@ -412,7 +443,7 @@ async function adminExtras(request, env, user) {
     usage: { users: one(0), users30: one(1), views30: one(2), unlocksPaid: one(3), unlockRevenue: one(3, "r"), unreadSupport: one(7), messages7: one(8) },
     money, registeredWorkers: one(13), plusFee: plusFee(env),
     memberships: rows(14).map((x) => ({ id: x.id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, ends_at: x.ends_at, provider_ref: x.provider_ref, account: { name: x.name, email: x.email } })), fee: fee(env), payments: { on: payOn(env), test: payTest(env) },
-    unlocks: rows(4).map((x) => ({ id: x.id, worker: x.worker_id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, provider_ref: x.provider_ref, account: { name: x.name, email: x.email } })),
+    unlocks: rows(4).map((x) => ({ id: x.id, worker: x.worker_id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, provider_ref: x.provider_ref, area: x.area, service: x.service, phone: x.phone, notified: x.notified, account: { name: x.name, email: x.email } })),
     profiles: rows(5).map((x) => ({ worker_id: x.worker_id, user_id: x.user_id, reg_id: x.reg_id, public: parse(x.public, null), contact: parse(x.contact, {}), photo_id: x.photo_id, published: x.published === 1, updated_at: x.updated_at })),
     reviews: rows(6).map((x) => ({ id: x.id, worker: x.worker_id, stars: x.stars, text: x.text, status: x.status, created_at: x.created_at, account: { name: x.name, email: x.email } })),
     approved: rows(9).map((x) => ({ id: x.id, data: parse(x.data, {}), avatar: x.avatar, account: { name: x.name, email: x.email } })),
@@ -444,7 +475,7 @@ async function adminUnlock(request, env) {
   const id = str(b && b.id, 40);
   const row = await env.DB.prepare("SELECT status FROM unlocks WHERE id = ?").bind(id).first();
   if (!row) return json({ ok: false, error: "Not found" }, 404);
-  if (b.action === "paid") { await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider = COALESCE(provider, 'manual'), provider_ref = ? WHERE id = ?").bind(Date.now(), "manual: " + str(b.note, 80), id).run(); return json({ ok: true }); }
+  if (b.action === "paid") { await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider = COALESCE(provider, 'manual'), provider_ref = ? WHERE id = ?").bind(Date.now(), "manual: " + str(b.note, 80), id).run(); await notifyWorker(request, env, id); return json({ ok: true }); }
   if (b.action === "cancel") { await env.DB.prepare("UPDATE unlocks SET status = 'cancelled' WHERE id = ?").bind(id).run(); return json({ ok: true }); }
   return json({ ok: false, error: "Bad request" }, 400);
 }
