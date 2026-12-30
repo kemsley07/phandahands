@@ -1,6 +1,6 @@
 /*
  * PhandaHands Worker: serves the site from /public and handles Ozow payments.
- * Accounts, the R50 contact unlock (Paystack), chat and the admin tools are in accounts.js and platform.js.
+ * Accounts, the R50 contact unlock and Plus (Payfast), chat and the admin tools are in accounts.js and platform.js.
  *
  * Ozow settings are Cloudflare secrets (Workers & Pages > phandahands > Settings > Variables and Secrets):
  *   OZOW_SITE_CODE    your Ozow site code

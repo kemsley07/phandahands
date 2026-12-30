@@ -18,5 +18,5 @@
     "FACEBOOK_APP_ID": ""                       // [EDIT] Facebook App ID
   }
   // Secrets (Cloudflare > Workers & Pages > phandahands > Settings > Variables and Secrets):
-  // GOOGLE_CLIENT_SECRET, FACEBOOK_APP_SECRET, SESSION_SECRET, PAYSTACK_SECRET_KEY (contact unlock), plus the Ozow ones in README.
+  // GOOGLE_CLIENT_SECRET, FACEBOOK_APP_SECRET, SESSION_SECRET, PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE (unlock and Plus payments; PAYFAST_SANDBOX "true" to test), plus the Ozow ones in README.
 }

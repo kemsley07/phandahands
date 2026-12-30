@@ -513,7 +513,7 @@
       if (canUnlock(w)) unlockBox($("#unlock"), w);
     });
   }
-  /* The R50 contact unlock on a worker's profile. Payment runs through Paystack; the contact details come from the server only once paid. */
+  /* The R50 contact unlock on a worker's profile. Payment runs through Payfast; the contact details come from the server only once paid. */
   function unlockBox(el, w) {
     var feeTxt = R(unlockFee()), st = qs("unlock");
     var note = st === "paid" ? '<p class="ok">Payment received. Here are ' + esc(w.firstName) + "&#39;s details.</p>"
@@ -537,15 +537,16 @@
           return;
         }
         var free = j.plus && j.fiveStar, goTxt = free ? "Unlock free with Plus" : "Unlock contact for " + feeTxt;
-        el.innerHTML = note + pitch + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">' + goTxt + '</button>' +
+        if (st === "pending" && (el._polled = (el._polled || 0) + 1) <= 10) { el.innerHTML = note; setTimeout(function () { unlockBox(el, w); }, 3000); return; }
+        el.innerHTML = (st === "pending" ? "" : note) + pitch + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">' + goTxt + '</button>' +
           (free ? '<p class="small">' + esc(w.firstName) + " is a 5-star worker, so your PhandaHands Plus covers this unlock.</p>"
             : (j.fiveStar ? '<p class="small"><b>' + esc(w.firstName) + ' is a 5-star worker.</b> With <a href="/plus.html">PhandaHands Plus</a> (' + R(j.plusFee || plusFee()) + " a month) you unlock 5-star workers with one tap and no unlock fee.</p>" : "") +
-              '<p class="small">Pay by card or instant EFT through Paystack. Once-off, for this worker only. See <a href="/terms.html#unlock">how unlocking works</a>.</p>');
+              '<p class="small">Pay by card, instant EFT or Google Pay through Payfast. Once-off, for this worker only. See <a href="/terms.html#unlock">how unlocking works</a>.</p>');
         $("#ul-go").addEventListener("click", function () {
           var b = $("#ul-go"); b.disabled = true; b.textContent = free ? "Unlocking..." : "Opening secure payment...";
           api("/api/unlock/start", { worker: w.id }).then(function (r) {
             if (r.paid) location.replace("/worker.html?id=" + encodeURIComponent(w.id) + "&unlock=paid#unlock");
-            else location.href = r.url;
+            else goPay(r);
           }).catch(function (e) { b.disabled = false; b.textContent = goTxt; alertBox("#ul-err", e.message); });
         });
       }).catch(function () { el.innerHTML = pitch + '<p class="err">Could not load this. Please refresh.</p>'; });
@@ -1074,15 +1075,24 @@
     else box.innerHTML = "<h1>Payment not completed</h1><p>Something went wrong with your payment" + refTxt + ". No money was taken. Please try again, or contact us on " + esc(C.email) + ".</p>" + retry;
   }
 
+  /* Send the browser to Payfast's checkout with the signed fields from the server. */
+  function goPay(r) {
+    if (r.url) { location.href = r.url; return; }
+    var f = document.createElement("form"); f.method = "POST"; f.action = r.action;
+    Object.keys(r.fields).forEach(function (k) { var i = document.createElement("input"); i.type = "hidden"; i.name = k; i.value = r.fields[k]; f.appendChild(i); });
+    document.body.appendChild(f); f.submit();
+  }
   /* ---------- PhandaHands Plus ---------- */
   function initPlus() {
     var box = $("#plus-box"); if (!box) return;
     var st = qs("plus");
-    var note = st === "paid" ? '<p class="ok">Payment received. Welcome to PhandaHands Plus.</p>' : st === "pending" ? '<p class="small">Your payment is still being confirmed by the bank. Refresh this page in a minute.</p>' : st === "failed" ? '<p class="err">The payment didn&#39;t go through. You can try again.</p>' : "";
+    var note = st === "paid" ? '<p class="ok">Payment received. Welcome to PhandaHands Plus.</p>' : st === "pending" ? '<p class="small">Your payment is being confirmed. This page updates by itself.</p>' : st === "failed" ? '<p class="err">The payment didn&#39;t go through. You can try again.</p>' : "";
     AUTH.then(function (a) {
       if (a.on && !a.user) { box.innerHTML = note + '<a class="btn big" href="' + signinUrl("client", "/plus.html") + '">Sign in to join Plus</a>'; return; }
       if (!a.on) { box.innerHTML = note + '<p class="small">Joining opens soon.</p>'; return; }
       fetch("/api/plus/me", { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+        if (st === "pending" && !j.active && (box._polled = (box._polled || 0) + 1) <= 10) { box.innerHTML = note; setTimeout(initPlus, 3000); return; }
+        if (st === "pending" && j.active) note = '<p class="ok">Payment received. Welcome to PhandaHands Plus.</p>';
         var fee = R(j.fee || (C.plus || {}).monthly || 99), five = '<a class="btn big green" href="/workers.html?five=1">See 5-star workers</a>';
         if (j.active) {
           var end = new Date(j.ends_at).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Johannesburg" });
@@ -1092,7 +1102,7 @@
         var b = $("#pl-go");
         if (b) b.addEventListener("click", function () {
           var label = b.textContent; b.disabled = true; b.textContent = "Opening secure payment...";
-          api("/api/plus/start", {}).then(function (r) { location.href = r.url; }).catch(function (e) {
+          api("/api/plus/start", {}).then(function (r) { goPay(r); }).catch(function (e) {
             b.disabled = false; b.textContent = label;
             if ($("#pl-err")) alertBox("#pl-err", e.message); else alert(e.message);
           });

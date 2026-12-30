@@ -66,8 +66,8 @@ Never put phone numbers, surnames, ID numbers or addresses in workers.json. The 
 
 ## Contact unlock (R50), chat and the client and worker dashboards
 
-- **How it works:** clients search Find a worker, open a profile and pay a once-off fee (UNLOCK_FEE in wrangler.jsonc, R50) to see the worker's name and phone number. Payment runs through **Paystack** (card and EFT). The number only ever comes from the server once Paystack confirms the payment; it is never in the page or in workers.json.
-- **Switch payments on:** Paystack > Settings > API Keys & Webhooks. Copy the **Secret key** into Cloudflare as a Secret named PAYSTACK_SECRET_KEY (sk_test_... to test, sk_live_... for real money). In the same Paystack screen set the **Webhook URL** to https://phandahands.co.za/api/unlock/webhook. Until the key is set, the Unlock button shows "being switched on" and nobody is charged.
+- **How it works:** clients search Find a worker, open a profile and pay a once-off fee (UNLOCK_FEE in wrangler.jsonc, R50) to see the worker's name and phone number. Payment runs through **Payfast** (card, instant EFT, Google Pay and more). The number only ever comes from the server once Payfast confirms the payment; it is never in the page or in workers.json.
+- **Switch payments on:** in Payfast > Settings > Developer Settings, set a Salt Passphrase. In Cloudflare (Workers & Pages > phandahands > Settings > Variables and Secrets) add three Secrets: PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY and PAYFAST_PASSPHRASE. To test with Payfast's sandbox first, add PAYFAST_SANDBOX = true and use sandbox credentials; delete it for live. Nothing to set for notifications: the site sends https://phandahands.co.za/api/pay/notify with every payment. Turn on Google Pay under Payfast > Settings > Payment Methods. Until the keys are set, the Unlock and Join Plus buttons say payments are being switched on and nobody is charged.
 - **Which workers can be unlocked:** a worker needs contact details. On /admin.html > Profiles: turn an approved registration into a public profile (photo, first name, services, areas) with its contact details, or add contact details for a worker already in workers.json. Nannies and housekeepers stay on the placement flow unless config.js unlock.careWorkers is true.
 - **Paid another way?** Admin > Unlocks > Give a client an unlock.
 - **Client dashboard** (/account.html, also where /signin-client.html lands once signed in): Unlocked Contacts, Review Worker, Hired Full Time, Messages, Account. Reviews show on profiles once an admin publishes them (Admin > Reviews).
@@ -76,7 +76,7 @@ Never put phone numbers, surnames, ID numbers or addresses in workers.json. The 
 
 ## PhandaHands Plus
 
-- R99 (PLUS_FEE in wrangler.jsonc) for 30 days, paid on /plus.html through Paystack, same key and webhook as the unlock. It doesn't renew by itself.
+- R99 (PLUS_FEE in wrangler.jsonc) for 30 days, paid on /plus.html through Payfast, same settings as the unlock. It doesn't renew by itself.
 - Members unlock 5-star workers (rating PLUS_MIN_RATING or more, default 4.5, which shows as 5 stars) with one tap and no unlock fee. Workers below that still cost the unlock fee.
 - A worker's rating: workers.json "rating" for hand-made workers; the average of published reviews for site profiles.
 - Admin > Unlocks lists Plus members and can give a client 30 days by hand.

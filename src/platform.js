@@ -1,28 +1,33 @@
 /*
- * PhandaHands platform: the R50 contact unlock (Paystack), worker profiles made from registrations,
+ * PhandaHands platform: the R50 contact unlock and PhandaHands Plus (Payfast: card, instant EFT, Google Pay and more), worker profiles made from registrations,
  * chat between clients, workers and the PhandaHands team, client reviews and full-time hires,
  * and the admin tools (team, notepads, last-update banner, booking site usage).
  *
  * Settings (Cloudflare > Workers & Pages > phandahands > Settings > Variables and Secrets):
- *   PAYSTACK_SECRET_KEY  (secret) from Paystack > Settings > API Keys & Webhooks. sk_test_... while testing, sk_live_... for real money.
+ *   PAYFAST_MERCHANT_ID   (secret) Payfast > Settings > Developer Settings > Merchant ID
+ *   PAYFAST_MERCHANT_KEY  (secret) same page, Merchant Key
+ *   PAYFAST_PASSPHRASE    (secret) the Salt Passphrase you set on that page (needed: it signs every payment)
+ *   PAYFAST_SANDBOX       (secret, optional) "true" to use Payfast's sandbox (test, no real money). Leave it out for live payments.
  *   UNLOCK_FEE           (variable, optional) fee in rand to unlock one worker's contact details. Defaults to 50.
  *   PLUS_FEE             (variable, optional) PhandaHands Plus price in rand for one month. Defaults to 99.
  *   PLUS_MIN_RATING      (variable, optional) rating a worker needs to count as 5-star for Plus. Defaults to 4.5 (shows as 5 stars).
- * Paystack webhook URL (Paystack > Settings > API Keys & Webhooks): https://phandahands.co.za/api/unlock/webhook
+ * Payfast sends payment results (ITN) to https://phandahands.co.za/api/pay/notify: the site passes that address with every payment, so nothing to set in Payfast.
  */
 import { json, str, readJson, randomId, cleanEmail, origin, today, adminList, teamList, isOwner } from "./accounts.js";
 import { UPDATES } from "./updates.js";
 
-const PAYSTACK_API = "https://api.paystack.co";
-function api(env) { return env.PAYSTACK_API_BASE || PAYSTACK_API; } // PAYSTACK_API_BASE: local tests only
+function pfHost(env) {
+  if (env.PAYFAST_BASE) return env.PAYFAST_BASE; // local tests only
+  return payTest(env) ? "https://sandbox.payfast.co.za" : "https://www.payfast.co.za";
+}
 const MAX_MSG = 2000;
 
 function fee(env) { const n = parseInt(env.UNLOCK_FEE || "50", 10); return n >= 5 && n <= 5000 ? n : 50; }
 function plusFee(env) { const n = parseInt(env.PLUS_FEE || "99", 10); return n >= 5 && n <= 5000 ? n : 99; }
 function plusMin(env) { const n = parseFloat(env.PLUS_MIN_RATING || "4.5"); return n > 0 && n <= 5 ? n : 4.5; }
 const PLUS_DAYS = 30;
-function payOn(env) { return !!env.PAYSTACK_SECRET_KEY; }
-function payTest(env) { return String(env.PAYSTACK_SECRET_KEY || "").startsWith("sk_test_"); }
+function payOn(env) { return !!(env.PAYFAST_MERCHANT_ID && env.PAYFAST_MERCHANT_KEY); }
+function payTest(env) { return String(env.PAYFAST_SANDBOX || "").toLowerCase() === "true"; }
 function parse(t, d) { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } }
 function ref(prefix) { return prefix + randomId(8).toUpperCase().replace(/[-_]/g, "X"); }
 function cleanId(v) { return str(v, 60).toLowerCase().replace(/[^a-z0-9-]/g, ""); }
@@ -60,13 +65,9 @@ async function plusMe(env, user) {
 }
 async function plusStart(request, env, user) {
   if (!payOn(env)) return json({ ok: false, error: "Online payment for PhandaHands Plus is being switched on. Please try again soon." }, 503);
-  const email = cleanEmail(user.email);
-  if (!email) return json({ ok: false, error: "Your account has no email address, which the payment needs. Please sign in with email or Google instead." }, 409);
   const id = ref("PL-"), amount = plusFee(env);
-  await env.DB.prepare("INSERT INTO memberships (id, user_id, amount, status, provider, created_at) VALUES (?, ?, ?, 'pending', 'paystack', ?)").bind(id, user.id, amount, Date.now()).run();
-  const url = await paystackInit(env, request, id, email, amount, { kind: "plus", user_id: user.id }, "/api/plus/return");
-  if (!url) { await env.DB.prepare("UPDATE memberships SET status = 'failed' WHERE id = ?").bind(id).run(); return json({ ok: false, error: "We couldn't start the payment. Please try again in a minute." }, 502); }
-  return json({ ok: true, url, ref: id });
+  await env.DB.prepare("INSERT INTO memberships (id, user_id, amount, status, provider, created_at) VALUES (?, ?, ?, 'pending', 'payfast', ?)").bind(id, user.id, amount, Date.now()).run();
+  return json({ ok: true, ref: id, ...(await payfastForm(env, request, id, user, amount, "PhandaHands Plus (30 days)", "/api/plus/return")) });
 }
 /* One paid month, added after any month the member still has left. */
 async function grantMonth(env, id, providerRef) {
@@ -76,41 +77,73 @@ async function grantMonth(env, id, providerRef) {
   const start = cur ? cur.ends_at : Date.now();
   await env.DB.prepare("UPDATE memberships SET status = 'paid', paid_at = ?, starts_at = ?, ends_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), start, start + PLUS_DAYS * 864e5, providerRef, id).run();
 }
-async function settlePlus(env, id) {
-  const row = await env.DB.prepare("SELECT * FROM memberships WHERE id = ?").bind(id).first();
-  if (!row) return null;
-  if (row.status === "paid" || !payOn(env)) return row;
-  const d = await paystackVerify(env, id);
-  if (d && d.status === "success" && d.reference === id && Number(d.amount) === row.amount * 100 && String(d.currency).toUpperCase() === "ZAR") { await grantMonth(env, id, String(d.id || "")); row.status = "paid"; }
-  else if (d && (d.status === "failed" || d.status === "abandoned")) { await env.DB.prepare("UPDATE memberships SET status = ? WHERE id = ? AND status = 'pending'").bind(d.status, id).run(); row.status = d.status; }
-  return row;
-}
 async function plusReturn(request, env) {
-  const u = new URL(request.url);
-  const id = str(u.searchParams.get("reference") || u.searchParams.get("trxref"), 40);
-  const row = id ? await settlePlus(env, id) : null;
+  const id = str(new URL(request.url).searchParams.get("ref"), 40);
+  const row = id ? await env.DB.prepare("SELECT status FROM memberships WHERE id = ?").bind(id).first() : null;
   const st = !row ? "failed" : row.status === "paid" ? "paid" : row.status === "pending" ? "pending" : "failed";
   return Response.redirect(origin(env, request) + "/plus.html?plus=" + st, 303);
 }
 
-/* ---------- Paystack ---------- */
-async function paystackInit(env, request, reference, email, amount, metadata, back) {
-  try {
-    const r = await fetch(api(env) + "/transaction/initialize", {
-      method: "POST", headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY, "content-type": "application/json" },
-      body: JSON.stringify({ email, amount: amount * 100, currency: "ZAR", reference, callback_url: origin(env, request) + back, metadata })
-    });
-    const j = await r.json();
-    if (j.status && j.data && j.data.authorization_url) return j.data.authorization_url;
-    console.log("Paystack initialize failed", reference, j && j.message);
-  } catch (e) { console.log("Paystack initialize error", reference, String(e && e.message)); }
-  return null;
+/* ---------- Payfast ---------- */
+/* Payfast's encoding: like encodeURIComponent, with spaces as "+". */
+function pfEnc(v) { return encodeURIComponent(String(v).trim()).replace(/%20/g, "+"); }
+async function md5hex(text) {
+  const buf = await crypto.subtle.digest("MD5", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-async function paystackVerify(env, reference) {
+function pfParamString(pairs) { return pairs.filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + "=" + pfEnc(v)).join("&"); }
+async function pfSign(env, paramString) {
+  return md5hex(paramString + (env.PAYFAST_PASSPHRASE ? "&passphrase=" + pfEnc(env.PAYFAST_PASSPHRASE) : ""));
+}
+/* The fields the browser posts to Payfast's checkout. Order matters: it is the order of Payfast's form fields. */
+async function payfastForm(env, request, id, user, amount, item, back) {
+  const o = origin(env, request);
+  const name = String(user.name || "").trim().split(" ")[0] || "";
+  const pairs = [
+    ["merchant_id", env.PAYFAST_MERCHANT_ID], ["merchant_key", env.PAYFAST_MERCHANT_KEY],
+    ["return_url", o + back + "?ref=" + id], ["cancel_url", o + back + "?ref=" + id + "&cancelled=1"], ["notify_url", o + "/api/pay/notify"],
+    ["name_first", name.replace(/[^A-Za-z -]/g, "").slice(0, 100)], ["email_address", cleanEmail(user.email)],
+    ["m_payment_id", id], ["amount", amount.toFixed(2)], ["item_name", item]
+  ].filter(([, v]) => v !== "" && v != null);
+  const fields = Object.fromEntries(pairs);
+  fields.signature = await pfSign(env, pfParamString(pairs));
+  return { action: pfHost(env) + "/eng/process", fields };
+}
+/* Payfast's Instant Transaction Notification. Checked three ways before anything is marked paid:
+   our signature, Payfast's own confirmation of the same data, and the amount we asked for. */
+async function payNotify(request, env) {
+  if (!payOn(env)) return new Response("off", { status: 503 });
+  const raw = await request.text();
+  const pairs = [];
+  for (const part of raw.split("&")) {
+    if (!part) continue;
+    const i = part.indexOf("="), k = decodeURIComponent((i < 0 ? part : part.slice(0, i)).replace(/\+/g, " ")), v = i < 0 ? "" : decodeURIComponent(part.slice(i + 1).replace(/\+/g, " "));
+    pairs.push([k, v]);
+  }
+  const data = Object.fromEntries(pairs);
+  const rest = pairs.filter(([k]) => k !== "signature");
+  const paramString = rest.map(([k, v]) => k + "=" + pfEnc(v)).join("&");
+  if (!data.signature || (await pfSign(env, paramString)) !== String(data.signature).toLowerCase()) { console.log("Payfast ITN bad signature", data.m_payment_id); return new Response("bad signature", { status: 400 }); }
+  if (String(data.merchant_id) !== String(env.PAYFAST_MERCHANT_ID)) return new Response("wrong merchant", { status: 400 });
+  let valid = false;
   try {
-    const j = await fetch(api(env) + "/transaction/verify/" + encodeURIComponent(reference), { headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY } }).then((r) => r.json());
-    return j && j.status ? j.data : null;
-  } catch (e) { console.log("Paystack verify error", reference, String(e && e.message)); return null; }
+    const r = await fetch(pfHost(env) + "/eng/query/validate", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: paramString });
+    valid = (await r.text()).trim() === "VALID";
+  } catch (e) { console.log("Payfast validate error", String(e && e.message)); }
+  if (!valid) { console.log("Payfast ITN not confirmed", data.m_payment_id); return new Response("not confirmed", { status: 400 }); }
+  const id = str(data.m_payment_id, 40), status = String(data.payment_status || "").toUpperCase();
+  const table = id.startsWith("PL-") ? "memberships" : id.startsWith("UL-") ? "unlocks" : "";
+  if (!table) return new Response("ok");
+  const row = await env.DB.prepare("SELECT amount, status FROM " + table + " WHERE id = ?").bind(id).first();
+  if (!row) return new Response("ok");
+  if (status === "COMPLETE") {
+    if (Math.abs(parseFloat(data.amount_gross) - row.amount) > 0.01) { console.log("Payfast ITN amount mismatch", id, data.amount_gross); return new Response("amount", { status: 400 }); }
+    if (table === "memberships") await grantMonth(env, id, "payfast " + str(data.pf_payment_id, 40));
+    else await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), "payfast " + str(data.pf_payment_id, 40), id).run();
+  } else if (status === "CANCELLED" || status === "FAILED") {
+    await env.DB.prepare("UPDATE " + table + " SET status = ? WHERE id = ? AND status = 'pending'").bind(status === "FAILED" ? "failed" : "cancelled", id).run();
+  }
+  return new Response("ok");
 }
 
 /* ---------- public profiles ---------- */
@@ -150,7 +183,7 @@ async function profilePhoto(env, wid) {
   return new Response(data, { headers: { "content-type": row.mime, "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" } });
 }
 
-/* ---------- contact unlock (Paystack) ---------- */
+/* ---------- contact unlock ---------- */
 async function contactFor(env, wid) {
   const row = await env.DB.prepare("SELECT public, contact, published FROM profiles WHERE worker_id = ?").bind(wid).first();
   if (!row) return null;
@@ -177,63 +210,22 @@ async function unlockStart(request, env, user) {
     return json({ ok: true, paid: true, plus: true });
   }
   if (!payOn(env)) return json({ ok: false, error: "Online payment for unlocking contacts is being switched on. Please try again soon, or message the PhandaHands team from your dashboard." }, 503);
-  const email = cleanEmail(user.email);
-  if (!email) return json({ ok: false, error: "Your account has no email address, which the payment needs. Please sign in with email or Google instead." }, 409);
   const id = ref("UL-"), amount = fee(env);
-  await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, created_at) VALUES (?, ?, ?, ?, 'pending', 'paystack', ?)").bind(id, user.id, wid, amount, Date.now()).run();
-  const url = await paystackInit(env, request, id, email, amount, { kind: "unlock", worker_id: wid, user_id: user.id }, "/api/unlock/return");
-  if (!url) {
-    await env.DB.prepare("UPDATE unlocks SET status = 'failed' WHERE id = ?").bind(id).run();
-    return json({ ok: false, error: "We couldn't start the payment. Please try again in a minute." }, 502);
-  }
-  return json({ ok: true, url, ref: id });
-}
-/* Ask Paystack whether a payment went through, and mark the unlock paid. Never trusts the browser. */
-async function settle(env, id) {
-  const row = await env.DB.prepare("SELECT * FROM unlocks WHERE id = ?").bind(id).first();
-  if (!row) return null;
-  if (row.status === "paid" || !payOn(env)) return row;
-  {
-    const d = await paystackVerify(env, id);
-    if (d && d.status === "success" && d.reference === id && Number(d.amount) === row.amount * 100 && String(d.currency).toUpperCase() === "ZAR") {
-      await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), String(d.id || ""), id).run();
-      row.status = "paid";
-    } else if (d && (d.status === "failed" || d.status === "abandoned")) {
-      await env.DB.prepare("UPDATE unlocks SET status = ? WHERE id = ? AND status = 'pending'").bind(d.status, id).run();
-      row.status = d.status;
-    }
-  }
-  return row;
+  await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, created_at) VALUES (?, ?, ?, ?, 'pending', 'payfast', ?)").bind(id, user.id, wid, amount, Date.now()).run();
+  return json({ ok: true, ref: id, ...(await payfastForm(env, request, id, user, amount, "PhandaHands contact unlock", "/api/unlock/return")) });
 }
 async function unlockReturn(request, env) {
   const u = new URL(request.url);
-  const id = str(u.searchParams.get("reference") || u.searchParams.get("trxref"), 40);
-  const row = id ? await settle(env, id) : null;
+  const id = str(u.searchParams.get("ref"), 40);
+  const row = id ? await env.DB.prepare("SELECT worker_id, status FROM unlocks WHERE id = ?").bind(id).first() : null;
   if (!row) return Response.redirect(origin(env, request) + "/workers.html", 303);
-  const st = row.status === "paid" ? "paid" : row.status === "pending" ? "pending" : "failed";
+  const st = row.status === "paid" ? "paid" : u.searchParams.get("cancelled") ? "failed" : row.status === "pending" ? "pending" : "failed";
   return Response.redirect(origin(env, request) + "/worker.html?id=" + encodeURIComponent(row.worker_id) + "&unlock=" + st, 303);
-}
-async function unlockWebhook(request, env) {
-  if (!payOn(env)) return new Response("off", { status: 503 });
-  const raw = await request.text();
-  const sig = request.headers.get("x-paystack-signature") || "";
-  if (!sig || (await hmac512hex(env.PAYSTACK_SECRET_KEY, raw)) !== sig.toLowerCase()) return new Response("bad signature", { status: 401 });
-  const ev = parse(raw, {});
-  if (ev.event === "charge.success" && ev.data && ev.data.reference) {
-    const r = str(ev.data.reference, 40);
-    if (r.startsWith("PL-")) await settlePlus(env, r); else await settle(env, r);
-  }
-  return new Response("ok");
 }
 async function unlockContact(request, env, user) {
   const wid = cleanId(new URL(request.url).searchParams.get("worker"));
   if (!wid) return json({ ok: false, error: "Bad request" }, 400);
-  let paid = await paidUnlock(env, user.id, wid);
-  if (!paid) {
-    // A payment that has just been made may not be settled yet: ask Paystack about this client's latest pending one.
-    const p = await env.DB.prepare("SELECT id FROM unlocks WHERE user_id = ? AND worker_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1").bind(user.id, wid).first();
-    if (p) { const s = await settle(env, p.id); if (s && s.status === "paid") paid = s; }
-  }
+  const paid = await paidUnlock(env, user.id, wid);
   if (!paid) {
     const plus = !!(await activePlus(env, user.id)), five = await fiveStar(request, env, wid);
     return json({ ok: true, unlocked: false, fee: fee(env), plus, fiveStar: five, plusFee: plusFee(env) });
@@ -452,7 +444,6 @@ async function adminUnlock(request, env) {
   const id = str(b && b.id, 40);
   const row = await env.DB.prepare("SELECT status FROM unlocks WHERE id = ?").bind(id).first();
   if (!row) return json({ ok: false, error: "Not found" }, 404);
-  if (b.action === "check") { const s = await settle(env, id); return json({ ok: true, status: s && s.status }); }
   if (b.action === "paid") { await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider = COALESCE(provider, 'manual'), provider_ref = ? WHERE id = ?").bind(Date.now(), "manual: " + str(b.note, 80), id).run(); return json({ ok: true }); }
   if (b.action === "cancel") { await env.DB.prepare("UPDATE unlocks SET status = 'cancelled' WHERE id = ?").bind(id).run(); return json({ ok: true }); }
   return json({ ok: false, error: "Bad request" }, 400);
@@ -553,7 +544,7 @@ export async function handlePublic(request, env, path) {
   if (path === "/api/workers") return publicWorkers(env);
   if (path === "/api/unlock/info") return json({ ok: true, fee: fee(env), on: payOn(env), test: payTest(env) });
   if (path === "/api/unlock/return") return unlockReturn(request, env);
-  if (path === "/api/unlock/webhook" && request.method === "POST") return unlockWebhook(request, env);
+  if (path === "/api/pay/notify" && request.method === "POST") return payNotify(request, env);
   if (path === "/api/plus/return") return plusReturn(request, env);
   const m = path.match(/^\/api\/photo\/([a-z0-9-]{1,60})$/);
   if (m) return profilePhoto(env, m[1]);

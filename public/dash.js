@@ -289,8 +289,8 @@
       var stamp = X.deployedAt ? when(Date.parse(X.deployedAt)) : (up.date || "").split("-").reverse().join("/");
       var html = '<div class="card hl update-banner"><p class="small">Last site update: <b>' + esc(stamp) + "</b></p><h3>" + esc(up.title || "") + "</h3><ul>" + (up.summary || []).map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" +
         (X.updates.length > 1 ? "<details><summary class=\"small\">Earlier updates</summary>" + X.updates.slice(1).map(function (x) { return '<p class="small"><b>' + esc(x.date.split("-").reverse().join("/")) + ": " + esc(x.title) + "</b><br>" + esc((x.summary || []).join(" ")) + "</p>"; }).join("") + "</details>" : "") + "</div>";
-      if (!X.payments.on) html += '<p class="err">Contact unlocks can&#39;t take payments yet: PAYSTACK_SECRET_KEY isn&#39;t set in Cloudflare. Clients see a message to try again soon.</p>';
-      else if (X.payments.test) html += '<p class="badge warn">Paystack is in TEST mode: no real money is taken.</p>';
+      if (!X.payments.on) html += '<p class="err">Unlocks and Plus can&#39;t take payments yet: the Payfast secrets (PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE) aren&#39;t set in Cloudflare. Clients see a message to try again soon.</p>';
+      else if (X.payments.test) html += '<p class="badge warn">Payfast is in SANDBOX mode: no real money is taken.</p>';
       html += '<div class="tiles usage">' +
         '<div class="tile hl"><b>' + U.users + '</b><span>Booking site users</span><small>' + U.users30 + " in 30 days &middot; " + U.views30 + " views of Find a worker and booking pages</small></div>" +
         '<div class="tile hl"><b>' + R(X.money.total) + "</b><span>Money in</span><small>" + R(X.money.total30) + " in 30 days &middot; unlocks " + R(X.money.unlocks) + " &middot; bookings " + R(X.money.bookings) + " &middot; placements " + R(X.money.placements) + " &middot; quote fees " + R(X.money.quotes) + " &middot; Plus " + R(X.money.plus) + "</small></div>" +
@@ -358,10 +358,10 @@
     function unlocks(X) {
       var el = box.querySelector('.pane[data-pane="u"]');
       var S = { pending: "Pending", paid: "Paid", failed: "Failed", abandoned: "Abandoned", cancelled: "Cancelled" };
-      el.innerHTML = '<p class="small">Clients pay ' + R(X.fee) + " through Paystack to unlock a worker&#39;s contact details. A client who paid another way (or deserves a free one) can be given an unlock below.</p>" +
+      el.innerHTML = '<p class="small">Clients pay ' + R(X.fee) + " through Payfast to unlock a worker&#39;s contact details. A client who paid another way (or deserves a free one) can be given an unlock below.</p>" +
         (X.unlocks.length ? '<div class="card"><table class="tbl"><tr><th>Client and worker</th><th>Status</th><th></th></tr>' + X.unlocks.map(function (u) {
           return "<tr><td>" + esc(u.account.name || "-") + '<br><span class="small">' + esc(u.account.email || "") + " &rarr; " + esc(u.worker) + " &middot; " + esc(u.id) + " &middot; " + esc(when(u.created_at)) + "</span></td><td>" + esc(S[u.status] || u.status) + (u.amount ? " " + R(u.amount) : "") + (u.provider_ref ? '<br><span class="small">' + esc(u.provider_ref) + "</span>" : "") + "</td><td>" +
-            (u.status === "paid" ? "" : '<button type="button" class="btn small ghost u-act" data-a="check" data-id="' + esc(u.id) + '">Check Paystack</button> <button type="button" class="btn small ghost u-act" data-a="paid" data-id="' + esc(u.id) + '">Mark paid</button>') + "</td></tr>";
+            (u.status === "paid" ? "" : '<button type="button" class="btn small ghost u-act" data-a="paid" data-id="' + esc(u.id) + '">Mark paid</button>') + "</td></tr>";
         }).join("") + "</table></div>" : "<p>No unlocks yet.</p>") +
         "<h3>PhandaHands Plus</h3>" + (X.memberships.length ? '<div class="card"><table class="tbl"><tr><th>Member</th><th>Status</th></tr>' + X.memberships.map(function (m) {
           return "<tr><td>" + esc(m.account.name || "-") + '<br><span class="small">' + esc(m.account.email || "") + " &middot; " + esc(m.id) + " &middot; " + esc(when(m.created_at)) + "</span></td><td>" + esc(S[m.status] || m.status) + (m.amount ? " " + R(m.amount) : "") +
@@ -374,7 +374,7 @@
         b.addEventListener("click", function () {
           var act = b.getAttribute("data-a"), note = "";
           if (act === "paid") { note = prompt("How was it paid? (e.g. EFT 30/12)"); if (note === null) return; }
-          api("/api/admin/unlock", { id: b.getAttribute("data-id"), action: act, note: note }).then(function (r) { if (act === "check") alert("Paystack says: " + (r.status || "unknown")); location.reload(); }).catch(function (e) { alert(e.message); });
+          api("/api/admin/unlock", { id: b.getAttribute("data-id"), action: act, note: note }).then(function () { location.reload(); }).catch(function (e) { alert(e.message); });
         });
       });
       $("#gp-f").addEventListener("submit", function (e) {
