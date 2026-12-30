@@ -1,5 +1,6 @@
 /*
  * PhandaHands Worker: serves the site from /public and handles Ozow payments.
+ * Accounts, the R50 contact unlock (Paystack), chat and the admin tools are in accounts.js and platform.js.
  *
  * Ozow settings are Cloudflare secrets (Workers & Pages > phandahands > Settings > Variables and Secrets):
  *   OZOW_SITE_CODE    your Ozow site code
@@ -98,7 +99,7 @@ export default {
     if (path === "/api/ozow/start" && request.method === "POST") return start(request, env);
     if (path === "/api/ozow/return") return back(request, env);
     if (path === "/api/ozow/notify" && request.method === "POST") return notify(request, env);
-    if (path.startsWith("/api/auth/") || path.startsWith("/api/worker/") || path.startsWith("/api/admin/") || path.startsWith("/api/request")) {
+    if (path.startsWith("/api/") && !path.startsWith("/api/ozow/")) {
       const res = await handleAccounts(request, env, path);
       if (res) return res;
     }

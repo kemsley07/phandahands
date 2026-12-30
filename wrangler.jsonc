@@ -6,12 +6,15 @@
   // Sign-in and worker documents. Cloudflare creates the database and file store on first deploy.
   "d1_databases": [{ "binding": "DB", "database_name": "phandahands-db" }],
   "kv_namespaces": [{ "binding": "FILES" }],
+  // Deploy date and time for the "Last update" banner on /admin.html.
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "vars": {
     "SITE_ORIGIN": "https://phandahands.co.za",
-    "ADMIN_EMAILS": "phandahands@gmail.com",   // [EDIT] who can open /admin.html (comma-separated)
+    "ADMIN_EMAILS": "phandahands@gmail.com",   // [EDIT] owners: can open /admin.html and add or remove other admins on its Team card (comma-separated)
+    "UNLOCK_FEE": "50",                        // [EDIT] rand a client pays to unlock one worker's contact details
     "GOOGLE_CLIENT_ID": "918730136075-2l6i9hpg62rfkso46hnb50g93rc7h0fh.apps.googleusercontent.com",                   // [EDIT] Google sign-in Client ID
     "FACEBOOK_APP_ID": ""                       // [EDIT] Facebook App ID
   }
   // Secrets (Cloudflare > Workers & Pages > phandahands > Settings > Variables and Secrets):
-  // GOOGLE_CLIENT_SECRET, FACEBOOK_APP_SECRET, SESSION_SECRET, plus the Ozow ones in README.
+  // GOOGLE_CLIENT_SECRET, FACEBOOK_APP_SECRET, SESSION_SECRET, PAYSTACK_SECRET_KEY (contact unlock), plus the Ozow ones in README.
 }

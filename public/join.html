@@ -14,7 +14,7 @@
 <header id="hdr"></header>
 <main class="wrap">
 <h1>Become a PhandaHands worker</h1>
-<p class="muted">Free to join. You stay independent: choose your days and areas, and get paid by PhandaHands for every job. No chasing clients for money.</p>
+<p class="muted">Free to join. You stay independent: choose your days and areas. Clients find your profile, unlock your number and contact you directly.</p>
 <div class="grid two">
 <div class="card"><h3>Fixed, fair pay</h3><p>PhandaHands sets one flat price for each job, like SweepSouth, so you never have to negotiate. The client pays PhandaHands and we pay you your share after every job. If a client sponsors your transport, you get all of it.</p></div>
 <div class="card"><h3>Choose your hours</h3><p>Pick the days and areas that suit you. Say yes only to jobs you want.</p></div>
@@ -81,6 +81,8 @@
 <div class="f"><label for="j-r2n">Reference 2 name</label><input id="j-r2n" name="ref2_name" type="text" autocomplete="off" maxlength="80" required></div>
 <div class="f"><label for="j-r2p">Reference 2 phone</label><input id="j-r2p" name="ref2_phone" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="082 123 4567" required></div>
 </div>
+<h3>Your profile photo</h3>
+<div class="f upload" data-kind="avatar"><label for="j-avatarfile">A clear photo of your face <span class="req">(required)</span></label><input id="j-avatarfile" type="file" accept="image/jpeg,image/png,image/*"><p class="small">Clients see this on your profile. Face the camera in good light, no sunglasses or filters.</p><img id="j-avatar-pv" class="av-pv" alt="Your profile photo" width="96" height="96" hidden><p class="up-msg" aria-live="polite"></p></div>
 <h3>Your documents</h3>
 <p class="small">PDF, JPG or PNG, up to 5 MB each. A clear phone photo is fine. Only the PhandaHands team can see your documents.</p>
 <div class="f upload" data-kind="id"><label for="j-idfile">Copy of your ID <span class="req">(required)</span></label><input id="j-idfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
@@ -91,10 +93,10 @@
 <div class="f upload biz-only" data-kind="bizdoc" hidden><label for="j-bizfile">Company registration document <span class="req">(optional)</span></label><input id="j-bizfile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><p class="up-msg" aria-live="polite"></p></div>
 <label class="chk"><input type="checkbox" required> I agree that PhandaHands may check my ID and contact my references, and keep this information as set out in the <a href="/privacy.html">Privacy Policy</a> (POPIA).</label>
 <label class="chk care-only" hidden><input type="checkbox" id="j-careconsent"> For long-term placements: I agree that PhandaHands may check my police clearance certificate and share with a family that it has been checked.</label>
+<label class="chk"><input type="checkbox" required> I agree that PhandaHands may show my profile and photo on the site, and share my name and WhatsApp number with clients who pay to unlock my contact details.</label>
 <label class="chk"><input type="checkbox" required> I have read and agree to the <a href="/worker-terms.html">Worker Terms</a>.</label>
 <p id="j-err" class="err" hidden></p>
 <button class="btn big" type="submit">Send registration</button>
-<p class="small">After sending, please WhatsApp us a clear photo of yourself for your profile.</p>
 </form>
 </main>
 <footer id="ftr"></footer>

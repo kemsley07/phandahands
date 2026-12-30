@@ -121,6 +121,10 @@ window.PH_CONFIG = {
     { slug: "handyman-margate", label: "Handyman in Margate" }
   ],
 
+  // Contact unlock: clients pay this once per worker to see the worker's name and phone number. The amount actually charged
+  // is UNLOCK_FEE in wrangler.jsonc (keep both the same). careWorkers: false keeps nannies and housekeepers on placements.
+  unlock: { fee: 50, careWorkers: false },          // [EDIT]
+
   payment: {
     provider: "Ozow",                                // payments go through Ozow (instant EFT). Keys are set in Cloudflare, see README.
     payPage: "/pay.html"

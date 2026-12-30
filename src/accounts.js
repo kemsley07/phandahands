@@ -1,3 +1,4 @@
+import { handlePlatform, handlePublic } from "./platform.js";
 /*
  * PhandaHands accounts: sign-in (Google, Facebook, email), worker registration with private ID/CV uploads,
  * and the admin view of registrations.
@@ -20,7 +21,7 @@ const FB_VERSION = "v21.0";
 const PBKDF2_ITER = 100000; // Workers' maximum
 
 /* ---------- small helpers ---------- */
-function json(data, status = 200, headers = {}) {
+export function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 }
 function b64url(buf) {
@@ -28,7 +29,7 @@ function b64url(buf) {
   for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function randomId(bytes = 24) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
+export function randomId(bytes = 24) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
 async function sha256(text) { return b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))); }
 async function hmac(secret, text) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -39,13 +40,13 @@ function safeEq(a, b) {
   let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
-function str(v, max) { return String(v == null ? "" : v).trim().slice(0, max); }
-function cleanEmail(v) { const e = str(v, 200).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ""; }
+export function str(v, max) { return String(v == null ? "" : v).trim().slice(0, max); }
+export function cleanEmail(v) { const e = str(v, 200).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ""; }
 function role(v) { return v === "worker" ? "worker" : "client"; }
 function safeNext(v, r) {
   const n = String(v || "");
   if (n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") && !n.startsWith("/api/") && n.length < 500) return n;
-  return r === "worker" ? "/join.html" : "/account.html";
+  return "/account.html";
 }
 function getCookie(request, name) {
   const c = request.headers.get("cookie") || "";
@@ -55,7 +56,7 @@ function getCookie(request, name) {
   }
   return "";
 }
-function origin(env, request) { return (env.SITE_ORIGIN || new URL(request.url).origin).replace(/\/$/, ""); }
+export function origin(env, request) { return (env.SITE_ORIGIN || new URL(request.url).origin).replace(/\/$/, ""); }
 /* Share cookies between phandahands.co.za and www.phandahands.co.za */
 function cookieDomain(request) {
   const h = new URL(request.url).hostname;
@@ -78,9 +79,21 @@ function sameOrigin(request, env) {
   try { const u = new URL(o); if (u.hostname.endsWith(".phandahands.co.za") || u.hostname === "phandahands.co.za") return true; } catch (e) { return false; }
   return allowed.includes(o);
 }
-function adminList(env) { return String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean); }
-/* Admin needs a Google sign-in with a listed email: Google has checked that email belongs to them. Email/password sign-ups are never admin. */
-function isAdmin(env, user) { return !!(user && user.email && user.google_id && adminList(env).includes(user.email.toLowerCase())); }
+/* Owners: the emails in ADMIN_EMAILS (wrangler.jsonc). Only owners can add or remove other admins. */
+export function adminList(env) { return String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean); }
+export async function teamList(env) {
+  const r = await env.DB.prepare("SELECT email, added_by, created_at FROM admin_team ORDER BY created_at").all();
+  return r.results || [];
+}
+/* Admin needs a Google sign-in with a listed email (an owner, or a team member an owner added on the dashboard):
+   Google has checked that the email belongs to them. Email/password sign-ups are never admin. */
+export function isOwner(env, user) { return !!(user && user.email && user.google_id && adminList(env).includes(user.email.toLowerCase())); }
+export async function isAdmin(env, user) {
+  if (!user || !user.email || !user.google_id) return false;
+  if (adminList(env).includes(user.email.toLowerCase())) return true;
+  const row = await env.DB.prepare("SELECT email FROM admin_team WHERE email = ?").bind(user.email.toLowerCase()).first();
+  return !!row;
+}
 function ready(env) { return !!(env.DB && env.FILES); }
 /* Signing key for sign-in cookies: SESSION_SECRET if set, otherwise one made once and kept in the private store. */
 let secretCache = "";
@@ -94,7 +107,7 @@ async function signingSecret(env) {
 
 /* ---------- database ---------- */
 let schemaDone = false;
-async function schema(env) {
+export async function schema(env) {
   if (schemaDone) return;
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT, name TEXT, role TEXT, google_id TEXT, facebook_id TEXT, pw_hash TEXT, pw_salt TEXT, created_at INTEGER)"),
@@ -111,7 +124,24 @@ async function schema(env) {
     // Placement requests (nanny, housekeeper) and quote jobs (plumber, carpenter...). kind = care | quote.
     env.DB.prepare("CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, kind TEXT, user_id TEXT, data TEXT, status TEXT, admin TEXT, created_at INTEGER)"),
     // The team's checklist for each worker registration (police clearance checked, references phoned...).
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS reg_checks (reg_id TEXT PRIMARY KEY, data TEXT)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS reg_checks (reg_id TEXT PRIMARY KEY, data TEXT)"),
+    // Admin team (added by an owner on the dashboard) and each admin's own notepad.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_team (email TEXT PRIMARY KEY, added_by TEXT, created_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_notes (email TEXT PRIMARY KEY, body TEXT, updated_at INTEGER)"),
+    // Worker profiles made from a registration (public = shown on Find a worker), and the private contact details
+    // clients unlock for the fee. A row with public NULL only holds contact details for a worker listed in workers.json.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS profiles (worker_id TEXT PRIMARY KEY, user_id TEXT, reg_id TEXT, public TEXT, contact TEXT, photo_id TEXT, published INTEGER DEFAULT 0, created_at INTEGER, updated_at INTEGER)"),
+    // Contact unlocks: a client pays the fee once per worker.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS unlocks (id TEXT PRIMARY KEY, user_id TEXT, worker_id TEXT, amount INTEGER, status TEXT, provider TEXT, provider_ref TEXT, created_at INTEGER, paid_at INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS unlocks_user ON unlocks(user_id, worker_id)"),
+    // Chat: client <-> worker (after an unlock) and anyone <-> the PhandaHands team (kind = support).
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, kind TEXT, client_id TEXT, worker_id TEXT, worker_user_id TEXT, created_at INTEGER, last_at INTEGER, last_preview TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT, sender_id TEXT, sender_role TEXT, body TEXT, created_at INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, created_at)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS thread_reads (thread_id TEXT, reader TEXT, read_at INTEGER, PRIMARY KEY (thread_id, reader))"),
+    // Client reviews of workers they unlocked (shown once an admin approves them) and workers they hired full time.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, user_id TEXT, worker_id TEXT, stars INTEGER, text TEXT, status TEXT, created_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS hires (user_id TEXT, worker_id TEXT, since TEXT, note TEXT, created_at INTEGER, PRIMARY KEY (user_id, worker_id))")
   ]);
   schemaDone = true;
 }
@@ -242,7 +272,7 @@ async function hashPassword(pw, salt) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: PBKDF2_ITER }, key, 256);
   return b64url(bits);
 }
-async function readJson(request) { try { return await request.json(); } catch (e) { return null; } }
+export async function readJson(request) { try { return await request.json(); } catch (e) { return null; } }
 
 async function emailSignup(request, env) {
   const b = await readJson(request); if (!b) return json({ ok: false, error: "Bad request" }, 400);
@@ -294,9 +324,9 @@ function sniff(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { mime: "image/jpeg", ext: "jpg" };
   return null;
 }
-/* Worker documents: id (required), cv, police (police clearance, care work), firstaid, cert (trade certificate or proof of work), bizdoc (business registration).
+/* Worker documents: avatar (profile photo, JPG or PNG), id (required), cv, police (police clearance, care work), firstaid, cert (trade certificate or proof of work), bizdoc (business registration).
    Client documents: photo (up to 3 photos of a quote job). */
-const WORKER_KINDS = ["id", "cv", "police", "firstaid", "cert", "bizdoc"];
+const WORKER_KINDS = ["id", "cv", "police", "firstaid", "cert", "bizdoc", "avatar"];
 const MAX_PHOTOS = 3;
 async function upload(request, env, user) {
   const kind = new URL(request.url).searchParams.get("kind");
@@ -311,7 +341,7 @@ async function upload(request, env, user) {
   const buf = await file.arrayBuffer();
   const type = sniff(new Uint8Array(buf.slice(0, 8)));
   if (!type) return json({ ok: false, error: "Please upload a PDF, JPG or PNG file." }, 415);
-  if (kind === "photo" && type.ext === "pdf") return json({ ok: false, error: "Please add a photo (JPG or PNG)." }, 415);
+  if ((kind === "photo" || kind === "avatar") && type.ext === "pdf") return json({ ok: false, error: "Please add a photo (JPG or PNG)." }, 415);
   if (kind === "photo") {
     // Job photos add up (max 3) until the quote request is sent.
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = ? AND kind = 'photo' AND registration_id IS NULL").bind(user.id).first();
@@ -381,7 +411,7 @@ async function adminFile(env, id) {
 }
 
 /* ---------- traffic (simple counts for the owner dashboard) ---------- */
-function today(offset = 0) {
+export function today(offset = 0) {
   // South African date (UTC+2)
   return new Date(Date.now() + 2 * 3600e3 - offset * 864e5).toISOString().slice(0, 10);
 }
@@ -545,9 +575,11 @@ export async function handleAccounts(request, env, path) {
   if (path === "/api/auth/email/signin" && request.method === "POST") return emailSignin(request, env);
   if (path === "/api/auth/signout" && request.method === "POST") return signout(request, env);
   if (path === "/api/auth/track" && request.method === "POST") return track(request, env);
+  const pub = await handlePublic(request, env, path);
+  if (pub) return pub;
 
   const user = await currentUser(request, env);
-  if (path === "/api/auth/me") return json({ ok: true, user: publicUser(user), admin: isAdmin(env, user) });
+  if (path === "/api/auth/me") return json({ ok: true, user: publicUser(user), admin: await isAdmin(env, user) });
   if (!user) return json({ ok: false, error: "Please sign in first." }, 401);
 
   if (path === "/api/worker/upload" && request.method === "POST") return upload(request, env, user);
@@ -559,8 +591,12 @@ export async function handleAccounts(request, env, path) {
   if (path === "/api/request/photos") return myPhotos(env, user);
   if (path === "/api/request/photo-remove" && request.method === "POST") return removePhoto(request, env, user);
 
+  const admin = await isAdmin(env, user);
+  const plat = await handlePlatform(request, env, path, user, admin);
+  if (plat) return plat;
+
   if (path.startsWith("/api/admin/")) {
-    if (!isAdmin(env, user)) return json({ ok: false, error: "Admins only." }, 403);
+    if (!admin) return json({ ok: false, error: "Admins only." }, 403);
     if (path === "/api/admin/registrations") return adminRegistrations(env);
     if (path === "/api/admin/status" && request.method === "POST") return adminStatus(request, env);
     if (path === "/api/admin/summary") return adminSummary(env);

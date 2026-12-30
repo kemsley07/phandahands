@@ -19,7 +19,7 @@ In the Ozow dashboard you can leave the site's notify/success/cancel/error URLs 
 ## Sign-in, worker documents and admin
 
 - Workers sign in at /signin-worker.html, clients at /signin-client.html (Google, Facebook, or email and password). Clients can browse without signing in, but must sign in to send a booking request; they come straight back to the booking they were on.
-- Workers sign in, then register on /join.html and upload their ID (required) and CV (optional): PDF, JPG or PNG up to 5 MB.
+- Workers sign in, then register on /join.html with a profile photo (required, JPG or PNG, shrunk on the phone before upload), their ID (required) and CV (optional): PDF, JPG or PNG up to 5 MB.
 - Documents are kept in a private Cloudflare KV store (binding FILES); account data in a D1 database (binding DB). Cloudflare creates both on deploy. Nothing is public: files are only sent to admins.
 - **Admin:** /admin.html lists registrations, opens documents and sets a status. Only emails in ADMIN_EMAILS (wrangler.jsonc) who sign in with **Continue with Google** can open it.
 - **Google sign-in:** put the Client ID in GOOGLE_CLIENT_ID (wrangler.jsonc) and the secret in Cloudflare as GOOGLE_CLIENT_SECRET. Redirect URI: https://phandahands.co.za/api/auth/google/callback
@@ -63,6 +63,23 @@ Workers are stored in **public/workers.json** (a list). Only workers with "appro
 Never put phone numbers, surnames, ID numbers or addresses in workers.json. The file is public.
 
 **Before launch: delete the 3 SAMPLE workers** (they have "sample": true).
+
+## Contact unlock (R50), chat and the client and worker dashboards
+
+- **How it works:** clients search Find a worker, open a profile and pay a once-off fee (UNLOCK_FEE in wrangler.jsonc, R50) to see the worker's name and phone number. Payment runs through **Paystack** (card and EFT). The number only ever comes from the server once Paystack confirms the payment; it is never in the page or in workers.json.
+- **Switch payments on:** Paystack > Settings > API Keys & Webhooks. Copy the **Secret key** into Cloudflare as a Secret named PAYSTACK_SECRET_KEY (sk_test_... to test, sk_live_... for real money). In the same Paystack screen set the **Webhook URL** to https://phandahands.co.za/api/unlock/webhook. Until the key is set, the Unlock button shows "being switched on" and nobody is charged.
+- **Which workers can be unlocked:** a worker needs contact details. On /admin.html > Profiles: turn an approved registration into a public profile (photo, first name, services, areas) with its contact details, or add contact details for a worker already in workers.json. Nannies and housekeepers stay on the placement flow unless config.js unlock.careWorkers is true.
+- **Paid another way?** Admin > Unlocks > Give a client an unlock.
+- **Client dashboard** (/account.html, also where /signin-client.html lands once signed in): Unlocked Contacts, Review Worker, Hired Full Time, Messages, Account. Reviews show on profiles once an admin publishes them (Admin > Reviews).
+- **Worker dashboard** (same page for worker accounts): My profile, Messages, Account.
+- **Chat:** a client can message a worker they unlocked (if the worker has a PhandaHands account), and anyone can message the PhandaHands team. Admins answer in Admin > Messages. Client-worker chats are private to them.
+
+## Admin team, notepads, last-update banner
+
+- **Owners** are the emails in ADMIN_EMAILS (wrangler.jsonc). An owner adds or removes other admins on the **Team admins** card of /admin.html. Every admin signs in with **Continue with Google** using the Google account for that email.
+- **Notepads:** each admin has their own notepad on the dashboard (saves as you type) and can read the others'.
+- **Last update banner:** shows the date and time Cloudflare deployed the site and the newest entry in src/updates.js. Add an entry at the top of that file with each change.
+- **Booking site users:** distinct accounts that sent a booking, a care or quote request, started an unlock, or messaged a worker.
 
 ## Placements (nannies, housekeepers) and quote jobs
 

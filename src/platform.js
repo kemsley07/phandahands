@@ -1,0 +1,448 @@
+/*
+ * PhandaHands platform: the R50 contact unlock (Paystack), worker profiles made from registrations,
+ * chat between clients, workers and the PhandaHands team, client reviews and full-time hires,
+ * and the admin tools (team, notepads, last-update banner, booking site usage).
+ *
+ * Settings (Cloudflare > Workers & Pages > phandahands > Settings > Variables and Secrets):
+ *   PAYSTACK_SECRET_KEY  (secret) from Paystack > Settings > API Keys & Webhooks. sk_test_... while testing, sk_live_... for real money.
+ *   UNLOCK_FEE           (variable, optional) fee in rand to unlock one worker's contact details. Defaults to 50.
+ * Paystack webhook URL (Paystack > Settings > API Keys & Webhooks): https://phandahands.co.za/api/unlock/webhook
+ */
+import { json, str, readJson, randomId, cleanEmail, origin, today, adminList, teamList, isOwner } from "./accounts.js";
+import { UPDATES } from "./updates.js";
+
+const PAYSTACK_API = "https://api.paystack.co";
+function api(env) { return env.PAYSTACK_API_BASE || PAYSTACK_API; } // PAYSTACK_API_BASE: local tests only
+const MAX_MSG = 2000;
+
+function fee(env) { const n = parseInt(env.UNLOCK_FEE || "50", 10); return n >= 5 && n <= 5000 ? n : 50; }
+function payOn(env) { return !!env.PAYSTACK_SECRET_KEY; }
+function payTest(env) { return String(env.PAYSTACK_SECRET_KEY || "").startsWith("sk_test_"); }
+function parse(t, d) { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } }
+function ref(prefix) { return prefix + randomId(8).toUpperCase().replace(/[-_]/g, "X"); }
+function cleanId(v) { return str(v, 60).toLowerCase().replace(/[^a-z0-9-]/g, ""); }
+function list(v, max) { return (Array.isArray(v) ? v : String(v || "").split(",")).map((x) => str(x, 60)).filter(Boolean).slice(0, max || 40); }
+async function hmac512hex(secret, text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* workers.json (the hand-made list) read from the site's own files. */
+async function listedWorkers(request, env) {
+  try {
+    const r = await env.ASSETS.fetch(new Request(new URL("/workers.json", request.url).toString()));
+    const a = await r.json();
+    return Array.isArray(a) ? a.filter((w) => w && w.approved === true) : [];
+  } catch (e) { return []; }
+}
+
+/* ---------- public profiles ---------- */
+function publicProfile(row, rating) {
+  const p = parse(row.public, {});
+  return {
+    id: row.worker_id, firstName: p.firstName || "Worker", photo: row.photo_id ? "/api/photo/" + encodeURIComponent(row.worker_id) : "",
+    services: list(p.services), areas: list(p.areas), days: list(p.days), languages: list(p.languages),
+    experienceYears: Number(p.experienceYears) || 0, bio: p.bio || "",
+    verifiedId: !!p.verifiedId, verifiedRefs: !!p.verifiedRefs, verifiedPolice: !!p.verifiedPolice, firstAid: !!p.firstAid, business: !!p.business,
+    rating: rating ? rating.avg : 0, jobs: 0, featured: !!p.featured, approved: true, reviews: [], fromSite: true
+  };
+}
+async function reviewsByWorker(env) {
+  const r = await env.DB.prepare("SELECT r.worker_id, r.stars, r.text, r.created_at, u.name FROM reviews r LEFT JOIN users u ON u.id = r.user_id WHERE r.status = 'approved' ORDER BY r.created_at DESC LIMIT 1000").all();
+  const by = {};
+  (r.results || []).forEach((x) => {
+    const d = new Date(x.created_at + 2 * 3600e3).toISOString().slice(0, 10).split("-").reverse().join("/");
+    (by[x.worker_id] = by[x.worker_id] || []).push({ name: String(x.name || "Client").split(" ")[0], stars: x.stars, date: d, text: x.text });
+  });
+  const rating = {};
+  Object.keys(by).forEach((k) => { const a = by[k]; rating[k] = { avg: Math.round(a.reduce((s, x) => s + x.stars, 0) / a.length * 10) / 10, n: a.length }; });
+  return { by, rating };
+}
+async function publicWorkers(env) {
+  const rows = await env.DB.prepare("SELECT worker_id, public, photo_id FROM profiles WHERE published = 1 AND public IS NOT NULL ORDER BY created_at DESC LIMIT 500").all();
+  const rv = await reviewsByWorker(env);
+  const workers = (rows.results || []).map((r) => publicProfile(r, rv.rating[r.worker_id]));
+  const unlockable = await env.DB.prepare("SELECT worker_id FROM profiles WHERE contact IS NOT NULL AND contact != '{}' AND (public IS NULL OR published = 1)").all();
+  return json({ ok: true, workers, reviews: rv.by, ratings: rv.rating, unlockable: (unlockable.results || []).map((x) => x.worker_id), fee: fee(env) }, 200, { "cache-control": "public, max-age=60" });
+}
+async function profilePhoto(env, wid) {
+  const row = await env.DB.prepare("SELECT p.photo_id, u.mime FROM profiles p JOIN uploads u ON u.id = p.photo_id WHERE p.worker_id = ? AND p.published = 1").bind(wid).first();
+  if (!row) return json({ ok: false, error: "Not found" }, 404);
+  const data = await env.FILES.get("doc:" + row.photo_id, "arrayBuffer");
+  if (!data) return json({ ok: false, error: "Not found" }, 404);
+  return new Response(data, { headers: { "content-type": row.mime, "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" } });
+}
+
+/* ---------- contact unlock (Paystack) ---------- */
+async function contactFor(env, wid) {
+  const row = await env.DB.prepare("SELECT public, contact, published FROM profiles WHERE worker_id = ?").bind(wid).first();
+  if (!row) return null;
+  const c = parse(row.contact, {});
+  if (!c.phone && !c.email) return null;
+  return { row, contact: { name: c.name || "", phone: c.phone || "", email: c.email || "" } };
+}
+async function workerExists(request, env, wid, row) {
+  if (row.public) return row.published === 1;
+  return (await listedWorkers(request, env)).some((w) => w.id === wid);
+}
+async function paidUnlock(env, userId, wid) {
+  return env.DB.prepare("SELECT id FROM unlocks WHERE user_id = ? AND worker_id = ? AND status = 'paid'").bind(userId, wid).first();
+}
+async function unlockStart(request, env, user) {
+  const b = await readJson(request);
+  const wid = cleanId(b && b.worker);
+  if (!wid) return json({ ok: false, error: "Bad request" }, 400);
+  if (await paidUnlock(env, user.id, wid)) return json({ ok: true, paid: true });
+  const c = await contactFor(env, wid);
+  if (!c || !(await workerExists(request, env, wid, c.row))) return json({ ok: false, error: "This worker's contact details aren't ready to unlock yet. Please message the PhandaHands team from your dashboard and we will help." }, 409);
+  if (!payOn(env)) return json({ ok: false, error: "Online payment for unlocking contacts is being switched on. Please try again soon, or message the PhandaHands team from your dashboard." }, 503);
+  const email = cleanEmail(user.email);
+  if (!email) return json({ ok: false, error: "Your account has no email address, which the payment needs. Please sign in with email or Google instead." }, 409);
+  const id = ref("UL-"), amount = fee(env);
+  await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, created_at) VALUES (?, ?, ?, ?, 'pending', 'paystack', ?)").bind(id, user.id, wid, amount, Date.now()).run();
+  let j = {};
+  try {
+    const r = await fetch(api(env) + "/transaction/initialize", {
+      method: "POST", headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ email, amount: amount * 100, currency: "ZAR", reference: id, callback_url: origin(env, request) + "/api/unlock/return",
+        metadata: { kind: "unlock", worker_id: wid, user_id: user.id, custom_fields: [{ display_name: "Unlock", variable_name: "worker", value: wid }] } })
+    });
+    j = await r.json();
+  } catch (e) { j = {}; }
+  if (!j.status || !j.data || !j.data.authorization_url) {
+    console.log("Paystack initialize failed", id, j && j.message);
+    await env.DB.prepare("UPDATE unlocks SET status = 'failed' WHERE id = ?").bind(id).run();
+    return json({ ok: false, error: "We couldn't start the payment. Please try again in a minute." }, 502);
+  }
+  return json({ ok: true, url: j.data.authorization_url, ref: id });
+}
+/* Ask Paystack whether a payment went through, and mark the unlock paid. Never trusts the browser. */
+async function settle(env, id) {
+  const row = await env.DB.prepare("SELECT * FROM unlocks WHERE id = ?").bind(id).first();
+  if (!row) return null;
+  if (row.status === "paid" || !payOn(env)) return row;
+  try {
+    const j = await fetch(api(env) + "/transaction/verify/" + encodeURIComponent(id), { headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY } }).then((r) => r.json());
+    const d = j && j.data;
+    if (j.status && d && d.status === "success" && d.reference === id && Number(d.amount) === row.amount * 100 && String(d.currency).toUpperCase() === "ZAR") {
+      await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), String(d.id || ""), id).run();
+      row.status = "paid";
+    } else if (d && (d.status === "failed" || d.status === "abandoned")) {
+      await env.DB.prepare("UPDATE unlocks SET status = ? WHERE id = ? AND status = 'pending'").bind(d.status, id).run();
+      row.status = d.status;
+    }
+  } catch (e) { console.log("Paystack verify error", id, String(e && e.message)); }
+  return row;
+}
+async function unlockReturn(request, env) {
+  const u = new URL(request.url);
+  const id = str(u.searchParams.get("reference") || u.searchParams.get("trxref"), 40);
+  const row = id ? await settle(env, id) : null;
+  if (!row) return Response.redirect(origin(env, request) + "/workers.html", 303);
+  const st = row.status === "paid" ? "paid" : row.status === "pending" ? "pending" : "failed";
+  return Response.redirect(origin(env, request) + "/worker.html?id=" + encodeURIComponent(row.worker_id) + "&unlock=" + st, 303);
+}
+async function unlockWebhook(request, env) {
+  if (!payOn(env)) return new Response("off", { status: 503 });
+  const raw = await request.text();
+  const sig = request.headers.get("x-paystack-signature") || "";
+  if (!sig || (await hmac512hex(env.PAYSTACK_SECRET_KEY, raw)) !== sig.toLowerCase()) return new Response("bad signature", { status: 401 });
+  const ev = parse(raw, {});
+  if (ev.event === "charge.success" && ev.data && ev.data.reference) await settle(env, str(ev.data.reference, 40));
+  return new Response("ok");
+}
+async function unlockContact(request, env, user) {
+  const wid = cleanId(new URL(request.url).searchParams.get("worker"));
+  if (!wid) return json({ ok: false, error: "Bad request" }, 400);
+  let paid = await paidUnlock(env, user.id, wid);
+  if (!paid) {
+    // A payment that has just been made may not be settled yet: ask Paystack about this client's latest pending one.
+    const p = await env.DB.prepare("SELECT id FROM unlocks WHERE user_id = ? AND worker_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1").bind(user.id, wid).first();
+    if (p) { const s = await settle(env, p.id); if (s && s.status === "paid") paid = s; }
+  }
+  if (!paid) return json({ ok: true, unlocked: false, fee: fee(env) });
+  const c = await contactFor(env, wid);
+  return json({ ok: true, unlocked: true, contact: c ? c.contact : null });
+}
+
+/* ---------- the client's dashboard: unlocked contacts, reviews, full-time hires ---------- */
+async function myUnlocks(request, env, user) {
+  const rows = await env.DB.prepare("SELECT worker_id, MIN(paid_at) AS paid_at FROM unlocks WHERE user_id = ? AND status = 'paid' GROUP BY worker_id ORDER BY paid_at DESC").bind(user.id).all();
+  const listed = await listedWorkers(request, env);
+  const out = [];
+  for (const r of rows.results || []) {
+    const c = await contactFor(env, r.worker_id);
+    const prof = c && c.row.public ? parse(c.row.public, {}) : null;
+    const lw = listed.find((w) => w.id === r.worker_id);
+    out.push({ worker: r.worker_id, firstName: (prof && prof.firstName) || (lw && lw.firstName) || r.worker_id, services: (prof && prof.services) || (lw && lw.services) || [], paid_at: r.paid_at, contact: c ? c.contact : null });
+  }
+  const rv = await env.DB.prepare("SELECT worker_id, stars, text, status FROM reviews WHERE user_id = ?").bind(user.id).all();
+  const hires = await env.DB.prepare("SELECT worker_id, since, note, created_at FROM hires WHERE user_id = ? ORDER BY created_at DESC").bind(user.id).all();
+  const placed = await env.DB.prepare("SELECT id, data, admin, created_at FROM requests WHERE user_id = ? AND kind = 'care' AND status = 'placed' ORDER BY created_at DESC").bind(user.id).all();
+  return json({ ok: true, fee: fee(env), unlocks: out,
+    reviews: Object.fromEntries((rv.results || []).map((x) => [x.worker_id, { stars: x.stars, text: x.text, status: x.status }])),
+    hires: hires.results || [],
+    placements: (placed.results || []).map((x) => { const f = parse(x.data, {}), a = parse(x.admin, {}); return { id: x.id, what: f["Care needed"] || "Placement", who: a.linked || "", model: a.model || "", created_at: x.created_at }; })
+  });
+}
+async function saveReview(env, user, b) {
+  const wid = cleanId(b && b.worker), stars = parseInt(b && b.stars, 10), text = str(b && b.text, 1000);
+  if (!wid || !(stars >= 1 && stars <= 5)) return json({ ok: false, error: "Please choose 1 to 5 stars." }, 400);
+  if (text.length < 10) return json({ ok: false, error: "Please write a few words about the work (at least 10 characters)." }, 400);
+  if (!(await paidUnlock(env, user.id, wid))) return json({ ok: false, error: "You can review workers whose contact details you unlocked." }, 403);
+  const old = await env.DB.prepare("SELECT id FROM reviews WHERE user_id = ? AND worker_id = ?").bind(user.id, wid).first();
+  if (old) await env.DB.prepare("UPDATE reviews SET stars = ?, text = ?, status = 'pending', created_at = ? WHERE id = ?").bind(stars, text, Date.now(), old.id).run();
+  else await env.DB.prepare("INSERT INTO reviews (id, user_id, worker_id, stars, text, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)").bind(ref("RV-"), user.id, wid, stars, text, Date.now()).run();
+  return json({ ok: true });
+}
+async function saveHire(env, user, b) {
+  const wid = cleanId(b && b.worker);
+  if (!wid) return json({ ok: false, error: "Bad request" }, 400);
+  if (b.hired === false) { await env.DB.prepare("DELETE FROM hires WHERE user_id = ? AND worker_id = ?").bind(user.id, wid).run(); return json({ ok: true }); }
+  if (!(await paidUnlock(env, user.id, wid))) return json({ ok: false, error: "Unlock this worker's contact details first." }, 403);
+  await env.DB.prepare("INSERT INTO hires (user_id, worker_id, since, note, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, worker_id) DO UPDATE SET since = excluded.since, note = excluded.note")
+    .bind(user.id, wid, str(b.since, 20), str(b.note, 300), Date.now()).run();
+  return json({ ok: true });
+}
+
+/* ---------- chat ---------- */
+/* What this person may do in a thread: "client", "worker", "team" or null. */
+function roleIn(t, user, admin, asTeam) {
+  if (!t) return null;
+  if (asTeam && admin && t.kind === "support") return "team";
+  if (t.client_id === user.id) return "client";
+  if (t.kind === "worker" && t.worker_user_id && t.worker_user_id === user.id) return "worker";
+  return null;
+}
+async function workerNames(request, env) {
+  const names = {};
+  (await listedWorkers(request, env)).forEach((w) => { names[w.id] = w.firstName; });
+  const r = await env.DB.prepare("SELECT worker_id, public FROM profiles WHERE public IS NOT NULL").all();
+  (r.results || []).forEach((x) => { names[x.worker_id] = parse(x.public, {}).firstName || x.worker_id; });
+  return names;
+}
+async function chatThreads(request, env, user, admin) {
+  const team = new URL(request.url).searchParams.get("team") === "1" && admin;
+  const reader = team ? "team" : user.id;
+  const sql = team
+    ? "SELECT t.*, u.name AS cname, u.role AS crole, r.read_at FROM threads t LEFT JOIN users u ON u.id = t.client_id LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.reader = ? WHERE t.kind = 'support' ORDER BY t.last_at DESC LIMIT 200"
+    : "SELECT t.*, u.name AS cname, u.role AS crole, r.read_at FROM threads t LEFT JOIN users u ON u.id = t.client_id LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.reader = ? WHERE t.client_id = ? OR (t.kind = 'worker' AND t.worker_user_id = ?) ORDER BY t.last_at DESC LIMIT 100";
+  const rows = team ? await env.DB.prepare(sql).bind(reader).all() : await env.DB.prepare(sql).bind(reader, user.id, user.id).all();
+  const names = await workerNames(request, env);
+  const threads = (rows.results || []).map((t) => {
+    const mine = t.client_id === user.id && !team;
+    let title;
+    if (t.kind === "support") title = team ? (t.cname || "Someone") + (t.crole === "worker" ? " (worker)" : " (client)") : "PhandaHands team";
+    else title = mine ? (names[t.worker_id] || t.worker_id) : String(t.cname || "Client").split(" ")[0] + " (client)";
+    return { id: t.id, kind: t.kind, title, worker: t.worker_id, last_at: t.last_at, preview: t.last_preview || "", unread: !!(t.last_at && (!t.read_at || t.read_at < t.last_at)) };
+  });
+  // Workers whose contacts this client unlocked but hasn't messaged yet, so the client can start a chat.
+  let canStart = [];
+  if (!team) {
+    const u = await env.DB.prepare("SELECT DISTINCT un.worker_id, p.user_id FROM unlocks un LEFT JOIN profiles p ON p.worker_id = un.worker_id WHERE un.user_id = ? AND un.status = 'paid'").bind(user.id).all();
+    canStart = (u.results || []).filter((x) => !threads.some((t) => t.kind === "worker" && t.worker === x.worker_id)).map((x) => ({ worker: x.worker_id, name: names[x.worker_id] || x.worker_id, onChat: !!x.user_id }));
+  }
+  return json({ ok: true, threads, canStart, team });
+}
+async function chatMessages(request, env, user, admin) {
+  const u = new URL(request.url);
+  const tid = str(u.searchParams.get("thread"), 40), team = u.searchParams.get("team") === "1";
+  const t = await env.DB.prepare("SELECT * FROM threads WHERE id = ?").bind(tid).first();
+  const role = roleIn(t, user, admin, team);
+  if (!role) return json({ ok: false, error: "Not found" }, 404);
+  const after = Number(u.searchParams.get("after") || 0);
+  const r = await env.DB.prepare("SELECT id, sender_id, sender_role, body, created_at FROM messages WHERE thread_id = ? AND created_at > ? ORDER BY created_at LIMIT 300").bind(tid, after).all();
+  await env.DB.prepare("INSERT INTO thread_reads (thread_id, reader, read_at) VALUES (?, ?, ?) ON CONFLICT(thread_id, reader) DO UPDATE SET read_at = excluded.read_at").bind(tid, role === "team" ? "team" : user.id, Date.now()).run();
+  return json({ ok: true, role, messages: (r.results || []).map((m) => ({ id: m.id, mine: role === "team" ? m.sender_role === "team" : m.sender_id === user.id && m.sender_role === role, role: m.sender_role, body: m.body, at: m.created_at })) });
+}
+async function chatSend(request, env, user, admin) {
+  const b = await readJson(request);
+  const body = str(b && b.body, MAX_MSG);
+  if (!body) return json({ ok: false, error: "Please type a message." }, 400);
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE sender_id = ? AND created_at > ?").bind(user.id, Date.now() - 10 * 60000).first();
+  if (recent && recent.n >= 40) return json({ ok: false, error: "You're sending a lot of messages. Please wait a few minutes." }, 429);
+  let t = null, role = null;
+  if (b.thread) {
+    t = await env.DB.prepare("SELECT * FROM threads WHERE id = ?").bind(str(b.thread, 40)).first();
+    role = roleIn(t, user, admin, !!b.team);
+  } else if (b.support) {
+    t = await env.DB.prepare("SELECT * FROM threads WHERE kind = 'support' AND client_id = ?").bind(user.id).first();
+    if (!t) { t = { id: ref("TH-"), kind: "support", client_id: user.id }; await env.DB.prepare("INSERT INTO threads (id, kind, client_id, created_at, last_at) VALUES (?, 'support', ?, ?, ?)").bind(t.id, user.id, Date.now(), Date.now()).run(); }
+    role = "client";
+  } else if (b.worker) {
+    const wid = cleanId(b.worker);
+    if (!(await paidUnlock(env, user.id, wid))) return json({ ok: false, error: "Unlock this worker's contact details to message them." }, 403);
+    const p = await env.DB.prepare("SELECT user_id FROM profiles WHERE worker_id = ?").bind(wid).first();
+    if (!p || !p.user_id) return json({ ok: false, error: "This worker isn't on PhandaHands chat yet. Please use their phone number." }, 409);
+    if (p.user_id === user.id) return json({ ok: false, error: "You can't message yourself." }, 400);
+    t = await env.DB.prepare("SELECT * FROM threads WHERE kind = 'worker' AND client_id = ? AND worker_id = ?").bind(user.id, wid).first();
+    if (!t) { t = { id: ref("TH-"), kind: "worker", client_id: user.id, worker_id: wid, worker_user_id: p.user_id }; await env.DB.prepare("INSERT INTO threads (id, kind, client_id, worker_id, worker_user_id, created_at, last_at) VALUES (?, 'worker', ?, ?, ?, ?, ?)").bind(t.id, user.id, wid, p.user_id, Date.now(), Date.now()).run(); }
+    role = "client";
+  }
+  if (!t || !role) return json({ ok: false, error: "Not found" }, 404);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO messages (id, thread_id, sender_id, sender_role, body, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(randomId(12), t.id, user.id, role, body, now),
+    env.DB.prepare("UPDATE threads SET last_at = ?, last_preview = ? WHERE id = ?").bind(now, body.slice(0, 80), t.id),
+    env.DB.prepare("INSERT INTO thread_reads (thread_id, reader, read_at) VALUES (?, ?, ?) ON CONFLICT(thread_id, reader) DO UPDATE SET read_at = excluded.read_at").bind(t.id, role === "team" ? "team" : user.id, now)
+  ]);
+  return json({ ok: true, thread: t.id });
+}
+
+/* ---------- the worker's own profile ---------- */
+async function myProfile(env, user) {
+  const p = await env.DB.prepare("SELECT worker_id, public, published, photo_id FROM profiles WHERE user_id = ? AND public IS NOT NULL").bind(user.id).first();
+  if (!p) return json({ ok: true, profile: null });
+  const n = await env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM unlocks WHERE worker_id = ? AND status = 'paid'").bind(p.worker_id).first();
+  return json({ ok: true, profile: { id: p.worker_id, published: p.published === 1, firstName: parse(p.public, {}).firstName || "", photo: !!p.photo_id, unlocks: (n && n.n) || 0 } });
+}
+
+/* ---------- admin ---------- */
+async function adminExtras(request, env, user) {
+  const meta = env.CF_VERSION_METADATA || {};
+  const owners = adminList(env), team = await teamList(env);
+  const notes = await env.DB.prepare("SELECT email, body, updated_at FROM admin_notes ORDER BY email").all();
+  const d30 = today(29);
+  const q = (sql, ...a) => env.DB.prepare(sql).bind(...a);
+  const r = await env.DB.batch([
+    q("SELECT COUNT(DISTINCT uid) AS n FROM (SELECT user_id AS uid FROM bookings UNION SELECT user_id FROM requests UNION SELECT user_id FROM unlocks UNION SELECT client_id FROM threads WHERE kind = 'worker')"),
+    q("SELECT COUNT(DISTINCT uid) AS n FROM (SELECT user_id AS uid FROM bookings WHERE created_at > ?1 UNION SELECT user_id FROM requests WHERE created_at > ?1 UNION SELECT user_id FROM unlocks WHERE created_at > ?1)", Date.now() - 30 * 864e5),
+    q("SELECT COALESCE(SUM(views),0) AS n FROM pageviews WHERE day >= ? AND path IN ('/workers', '/worker', '/book', '/care', '/quote')", d30),
+    q("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS r FROM unlocks WHERE status = 'paid'"),
+    q("SELECT un.id, un.worker_id, un.amount, un.status, un.created_at, un.paid_at, un.provider_ref, u.name, u.email FROM unlocks un LEFT JOIN users u ON u.id = un.user_id ORDER BY un.created_at DESC LIMIT 200"),
+    q("SELECT worker_id, user_id, reg_id, public, contact, photo_id, published, updated_at FROM profiles ORDER BY updated_at DESC LIMIT 500"),
+    q("SELECT r.id, r.worker_id, r.stars, r.text, r.status, r.created_at, u.name, u.email FROM reviews r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 200"),
+    q("SELECT COUNT(*) AS n FROM threads t LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.reader = 'team' WHERE t.kind = 'support' AND (r.read_at IS NULL OR r.read_at < t.last_at)"),
+    q("SELECT COUNT(*) AS n FROM messages WHERE created_at > ?", Date.now() - 7 * 864e5),
+    q("SELECT r.id, r.data, r.status, u.name, u.email, (SELECT id FROM uploads x WHERE x.registration_id = r.id AND x.kind = 'avatar' LIMIT 1) AS avatar FROM registrations r LEFT JOIN users u ON u.id = r.user_id WHERE r.status = 'approved' ORDER BY r.created_at DESC LIMIT 300")
+  ]);
+  const rows = (i) => r[i].results || [];
+  const one = (i, k) => (rows(i)[0] || {})[k || "n"] || 0;
+  const listed = (await listedWorkers(request, env)).map((w) => ({ id: w.id, firstName: w.firstName, sample: !!w.sample }));
+  return json({ ok: true,
+    me: user.email, owner: isOwner(env, user),
+    deployedAt: meta.timestamp || null, version: meta.id || null, updates: UPDATES,
+    team: { owners, added: team },
+    notes: (notes.results || []).map((n) => ({ email: n.email, body: n.body || "", updated_at: n.updated_at, mine: n.email === String(user.email).toLowerCase() })),
+    usage: { users: one(0), users30: one(1), views30: one(2), unlocksPaid: one(3), unlockRevenue: one(3, "r"), unreadSupport: one(7), messages7: one(8) },
+    fee: fee(env), payments: { on: payOn(env), test: payTest(env) },
+    unlocks: rows(4).map((x) => ({ id: x.id, worker: x.worker_id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, provider_ref: x.provider_ref, account: { name: x.name, email: x.email } })),
+    profiles: rows(5).map((x) => ({ worker_id: x.worker_id, user_id: x.user_id, reg_id: x.reg_id, public: parse(x.public, null), contact: parse(x.contact, {}), photo_id: x.photo_id, published: x.published === 1, updated_at: x.updated_at })),
+    reviews: rows(6).map((x) => ({ id: x.id, worker: x.worker_id, stars: x.stars, text: x.text, status: x.status, created_at: x.created_at, account: { name: x.name, email: x.email } })),
+    approved: rows(9).map((x) => ({ id: x.id, data: parse(x.data, {}), avatar: x.avatar, account: { name: x.name, email: x.email } })),
+    listed
+  });
+}
+async function adminTeam(request, env, user) {
+  if (!isOwner(env, user)) return json({ ok: false, error: "Only an owner (an email in ADMIN_EMAILS) can add or remove admins." }, 403);
+  const b = await readJson(request);
+  const email = cleanEmail(b && b.email);
+  if (!email) return json({ ok: false, error: "Please enter a valid email address." }, 400);
+  if (b.action === "remove") await env.DB.prepare("DELETE FROM admin_team WHERE email = ?").bind(email).run();
+  else {
+    if (adminList(env).includes(email)) return json({ ok: false, error: "That email is already an owner." }, 400);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_team").first();
+    if (n && n.n >= 10) return json({ ok: false, error: "You can have up to 10 team admins." }, 400);
+    await env.DB.prepare("INSERT OR IGNORE INTO admin_team (email, added_by, created_at) VALUES (?, ?, ?)").bind(email, user.email, Date.now()).run();
+  }
+  return json({ ok: true });
+}
+async function adminNote(request, env, user) {
+  const b = await readJson(request);
+  const body = String((b && b.body) || "").slice(0, 20000);
+  await env.DB.prepare("INSERT INTO admin_notes (email, body, updated_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at").bind(String(user.email).toLowerCase(), body, Date.now()).run();
+  return json({ ok: true, updated_at: Date.now() });
+}
+async function adminUnlock(request, env) {
+  const b = await readJson(request);
+  const id = str(b && b.id, 40);
+  const row = await env.DB.prepare("SELECT status FROM unlocks WHERE id = ?").bind(id).first();
+  if (!row) return json({ ok: false, error: "Not found" }, 404);
+  if (b.action === "check") { const s = await settle(env, id); return json({ ok: true, status: s && s.status }); }
+  if (b.action === "paid") { await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider = COALESCE(provider, 'manual'), provider_ref = ? WHERE id = ?").bind(Date.now(), "manual: " + str(b.note, 80), id).run(); return json({ ok: true }); }
+  if (b.action === "cancel") { await env.DB.prepare("UPDATE unlocks SET status = 'cancelled' WHERE id = ?").bind(id).run(); return json({ ok: true }); }
+  return json({ ok: false, error: "Bad request" }, 400);
+}
+/* Grant a client an unlock by hand (they paid by EFT, or as a goodwill replacement). */
+async function adminGrant(request, env) {
+  const b = await readJson(request);
+  const email = cleanEmail(b && b.email), wid = cleanId(b && b.worker);
+  if (!email || !wid) return json({ ok: false, error: "Enter the client's email and the worker's id." }, 400);
+  const u = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!u) return json({ ok: false, error: "No account with that email. The client must create an account first." }, 404);
+  await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, provider_ref, created_at, paid_at) VALUES (?, ?, ?, ?, 'paid', 'manual', ?, ?, ?)")
+    .bind(ref("UL-"), u.id, wid, parseInt(b.amount, 10) || 0, "manual: " + str(b.note, 80), Date.now(), Date.now()).run();
+  return json({ ok: true });
+}
+async function adminProfile(request, env) {
+  const b = await readJson(request);
+  const wid = cleanId(b && b.worker_id);
+  if (!wid || wid.length < 3) return json({ ok: false, error: "Worker id: use lowercase letters, numbers and dashes, e.g. thandi-07." }, 400);
+  const old = await env.DB.prepare("SELECT * FROM profiles WHERE worker_id = ?").bind(wid).first();
+  if (b.action === "delete") { await env.DB.prepare("DELETE FROM profiles WHERE worker_id = ?").bind(wid).run(); return json({ ok: true }); }
+  const contact = JSON.stringify({ name: str(b.contact && b.contact.name, 100), phone: str(b.contact && b.contact.phone, 30), email: cleanEmail(b.contact && b.contact.email) });
+  let pub = null, regId = old ? old.reg_id : null, userId = old ? old.user_id : null, photo = old ? old.photo_id : null;
+  if (b.public) {
+    const p = b.public;
+    if (!old) {
+      const listed = await listedWorkers(request, env);
+      if (listed.some((w) => w.id === wid)) return json({ ok: false, error: "That id is already used in workers.json. Please pick another." }, 409);
+    }
+    pub = JSON.stringify({ firstName: str(p.firstName, 40).split(" ")[0], services: list(p.services), areas: list(p.areas), days: list(p.days, 7), languages: list(p.languages, 10),
+      experienceYears: Math.max(0, Math.min(60, parseInt(p.experienceYears, 10) || 0)), bio: str(p.bio, 400),
+      verifiedId: !!p.verifiedId, verifiedRefs: !!p.verifiedRefs, verifiedPolice: !!p.verifiedPolice, firstAid: !!p.firstAid, business: !!p.business, featured: !!p.featured });
+    if (b.reg_id) {
+      const reg = await env.DB.prepare("SELECT id, user_id FROM registrations WHERE id = ?").bind(str(b.reg_id, 40)).first();
+      if (reg) {
+        regId = reg.id; userId = reg.user_id;
+        const av = await env.DB.prepare("SELECT id FROM uploads WHERE registration_id = ? AND kind = 'avatar' ORDER BY created_at DESC LIMIT 1").bind(reg.id).first();
+        if (av) photo = av.id;
+      }
+    }
+  } else if (old && old.public) pub = old.public;
+  await env.DB.prepare("INSERT INTO profiles (worker_id, user_id, reg_id, public, contact, photo_id, published, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(worker_id) DO UPDATE SET user_id = excluded.user_id, reg_id = excluded.reg_id, public = excluded.public, contact = excluded.contact, photo_id = excluded.photo_id, published = excluded.published, updated_at = excluded.updated_at")
+    .bind(wid, userId, regId, pub, contact, photo, pub && b.published ? 1 : 0, old ? old.created_at : Date.now(), Date.now()).run();
+  return json({ ok: true });
+}
+async function adminReview(request, env) {
+  const b = await readJson(request);
+  if (!b || !["approved", "hidden", "pending"].includes(b.status)) return json({ ok: false, error: "Bad request" }, 400);
+  await env.DB.prepare("UPDATE reviews SET status = ? WHERE id = ?").bind(b.status, str(b.id, 40)).run();
+  return json({ ok: true });
+}
+
+/* ---------- routers ---------- */
+/* No sign-in needed. */
+export async function handlePublic(request, env, path) {
+  if (path === "/api/workers") return publicWorkers(env);
+  if (path === "/api/unlock/info") return json({ ok: true, fee: fee(env), on: payOn(env), test: payTest(env) });
+  if (path === "/api/unlock/return") return unlockReturn(request, env);
+  if (path === "/api/unlock/webhook" && request.method === "POST") return unlockWebhook(request, env);
+  const m = path.match(/^\/api\/photo\/([a-z0-9-]{1,60})$/);
+  if (m) return profilePhoto(env, m[1]);
+  return null;
+}
+/* Signed in. */
+export async function handlePlatform(request, env, path, user, admin) {
+  const post = request.method === "POST";
+  if (path === "/api/unlock/start" && post) return unlockStart(request, env, user);
+  if (path === "/api/unlock/contact") return unlockContact(request, env, user);
+  if (path === "/api/unlock/mine") return myUnlocks(request, env, user);
+  if (path === "/api/review" && post) return saveReview(env, user, await readJson(request));
+  if (path === "/api/hire" && post) return saveHire(env, user, await readJson(request));
+  if (path === "/api/chat/threads") return chatThreads(request, env, user, admin);
+  if (path === "/api/chat/messages") return chatMessages(request, env, user, admin);
+  if (path === "/api/chat/send" && post) return chatSend(request, env, user, admin);
+  if (path === "/api/worker/profile") return myProfile(env, user);
+  if (path.startsWith("/api/admin/") && admin) {
+    if (path === "/api/admin/extras") return adminExtras(request, env, user);
+    if (path === "/api/admin/team" && post) return adminTeam(request, env, user);
+    if (path === "/api/admin/note" && post) return adminNote(request, env, user);
+    if (path === "/api/admin/unlock" && post) return adminUnlock(request, env);
+    if (path === "/api/admin/grant" && post) return adminGrant(request, env);
+    if (path === "/api/admin/profile" && post) return adminProfile(request, env);
+    if (path === "/api/admin/review" && post) return adminReview(request, env);
+  }
+  return null;
+}
