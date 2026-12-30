@@ -129,6 +129,9 @@
     });
   }
   function unlockFee() { return (siteX && siteX.fee) || (C.unlock || {}).fee || 50; }
+  function plusFee() { return (siteX && siteX.plus && siteX.plus.fee) || (C.plus || {}).monthly || 99; }
+  /* 5-star for PhandaHands Plus: rated minRating or more (4.5+ shows as 5 stars). */
+  function isFive(w) { var m = (siteX && siteX.plus && siteX.plus.minRating) || (C.plus || {}).minRating || 4.5; return Number(w.rating || 0) >= m; }
   /* Can a client unlock this worker's contact details? Nannies and housekeepers stay on placements unless config says otherwise. */
   function canUnlock(w) { return !!w.unlockable && !(isCare(w) && !(C.unlock || {}).careWorkers); }
 
@@ -420,12 +423,7 @@
     if (wd) wd.innerHTML = "<li><b>1-2 days a week:</b> no service fee</li>" + (P.weeklyDiscounts || []).map(function (d, i, a) {
       var nx = a[i + 1]; return "<li><b>" + d.minDays + (nx ? "-" + (nx.minDays - 1) : "+") + " days a week:</b> " + d.pct + "% off, and no service fee</li>";
     }).join("");
-    var ps = $("#plus-save");
-    if (ps) {
-      var n = C.plus.includedBookings, payg = n * P.serviceFee, save = payg - C.plus.monthly;
-      ps.innerHTML = n + " once-off bookings a month: " + R(payg) + " in service fees pay-as-you-go, or " + R(C.plus.monthly) +
-        " with Plus. <b>You save " + R(save) + " a month.</b>";
-    }
+
   }
 
   /* ---------- workers ---------- */
@@ -441,6 +439,7 @@
       (w.firstAid ? '<span class="badge ok">First aid</span>' : "") +
       (w.business ? '<span class="badge">Business</span>' : "") +
       (w.featured ? '<span class="badge feat">Featured</span>' : "") +
+      (isFive(w) ? '<span class="badge five">5-star &middot; Plus</span>' : "") +
       (w.sample ? '<span class="badge warn">SAMPLE</span>' : "") + "</div>";
   }
   function stars(w) {
@@ -476,12 +475,14 @@
     $("#f-area").innerHTML = opts(allSuburbs(), qs("area"), "Any area");
     $("#f-day").innerHTML = opts(DAYS, "", "Any day");
     if ($("#f-q") && qs("q")) $("#f-q").value = qs("q");
+    if ($("#f-five") && qs("five")) $("#f-five").checked = true;
     function run() {
       loadWorkers().then(function (all) {
         var s = $("#f-service").value, a = $("#f-area").value, d = $("#f-day").value, q = ($("#f-q") ? $("#f-q").value : "").trim().toLowerCase();
         var list = sortWorkers(all.filter(function (w) {
           var hay = [w.firstName, w.bio, w.services.map(svcLabel).join(" "), w.areas.join(" "), (w.languages || []).join(" ")].join(" ").toLowerCase();
           return (!q || q.split(/\s+/).every(function (t) { return hay.indexOf(t) > -1; })) &&
+            (!($("#f-five") && $("#f-five").checked) || isFive(w)) &&
             (!s || w.services.indexOf(s) > -1) &&
             (!a || w.areas.indexOf(a) > -1 || w.areas.indexOf(regionOf(a)) > -1) &&
             (!d || (w.days || []).indexOf(d) > -1);
@@ -535,14 +536,17 @@
             '<p class="small">After the work, please <a href="/account.html?tab=review">leave a review</a>. If you hire ' + esc(w.firstName) + ' full time, mark it on <a href="/account.html?tab=hired">your dashboard</a>.</p></div>';
           return;
         }
-        el.innerHTML = note + pitch + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">Unlock contact for ' + feeTxt + '</button>' +
-          '<p class="small">Pay by card or instant EFT through Paystack. Once-off, for this worker only. See <a href="/terms.html#unlock">how unlocking works</a>.</p>';
+        var free = j.plus && j.fiveStar, goTxt = free ? "Unlock free with Plus" : "Unlock contact for " + feeTxt;
+        el.innerHTML = note + pitch + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">' + goTxt + '</button>' +
+          (free ? '<p class="small">' + esc(w.firstName) + " is a 5-star worker, so your PhandaHands Plus covers this unlock.</p>"
+            : (j.fiveStar ? '<p class="small"><b>' + esc(w.firstName) + ' is a 5-star worker.</b> With <a href="/plus.html">PhandaHands Plus</a> (' + R(j.plusFee || plusFee()) + " a month) you unlock 5-star workers with one tap and no unlock fee.</p>" : "") +
+              '<p class="small">Pay by card or instant EFT through Paystack. Once-off, for this worker only. See <a href="/terms.html#unlock">how unlocking works</a>.</p>');
         $("#ul-go").addEventListener("click", function () {
-          var b = $("#ul-go"); b.disabled = true; b.textContent = "Opening secure payment...";
+          var b = $("#ul-go"); b.disabled = true; b.textContent = free ? "Unlocking..." : "Opening secure payment...";
           api("/api/unlock/start", { worker: w.id }).then(function (r) {
             if (r.paid) location.replace("/worker.html?id=" + encodeURIComponent(w.id) + "&unlock=paid#unlock");
             else location.href = r.url;
-          }).catch(function (e) { b.disabled = false; b.textContent = "Unlock contact for " + feeTxt; alertBox("#ul-err", e.message); });
+          }).catch(function (e) { b.disabled = false; b.textContent = goTxt; alertBox("#ul-err", e.message); });
         });
       }).catch(function () { el.innerHTML = pitch + '<p class="err">Could not load this. Please refresh.</p>'; });
       if (location.hash === "#unlock") setTimeout(function () { el.scrollIntoView({ block: "center" }); }, 50);
@@ -1070,6 +1074,33 @@
     else box.innerHTML = "<h1>Payment not completed</h1><p>Something went wrong with your payment" + refTxt + ". No money was taken. Please try again, or contact us on " + esc(C.email) + ".</p>" + retry;
   }
 
+  /* ---------- PhandaHands Plus ---------- */
+  function initPlus() {
+    var box = $("#plus-box"); if (!box) return;
+    var st = qs("plus");
+    var note = st === "paid" ? '<p class="ok">Payment received. Welcome to PhandaHands Plus.</p>' : st === "pending" ? '<p class="small">Your payment is still being confirmed by the bank. Refresh this page in a minute.</p>' : st === "failed" ? '<p class="err">The payment didn&#39;t go through. You can try again.</p>' : "";
+    AUTH.then(function (a) {
+      if (a.on && !a.user) { box.innerHTML = note + '<a class="btn big" href="' + signinUrl("client", "/plus.html") + '">Sign in to join Plus</a>'; return; }
+      if (!a.on) { box.innerHTML = note + '<p class="small">Joining opens soon.</p>'; return; }
+      fetch("/api/plus/me", { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+        var fee = R(j.fee || (C.plus || {}).monthly || 99), five = '<a class="btn big green" href="/workers.html?five=1">See 5-star workers</a>';
+        if (j.active) {
+          var end = new Date(j.ends_at).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Johannesburg" });
+          box.innerHTML = note + '<p class="ok">You&#39;re on PhandaHands Plus until <b>' + esc(end) + "</b>.</p>" + five +
+            '<p class="small"><button type="button" class="btn small ghost" id="pl-go">Add another month for ' + fee + "</button></p>";
+        } else box.innerHTML = note + '<button type="button" class="btn big" id="pl-go">Join Plus for ' + fee + ' a month</button><p class="err" id="pl-err" hidden></p>';
+        var b = $("#pl-go");
+        if (b) b.addEventListener("click", function () {
+          var label = b.textContent; b.disabled = true; b.textContent = "Opening secure payment...";
+          api("/api/plus/start", {}).then(function (r) { location.href = r.url; }).catch(function (e) {
+            b.disabled = false; b.textContent = label;
+            if ($("#pl-err")) alertBox("#pl-err", e.message); else alert(e.message);
+          });
+        });
+      }).catch(function () { box.innerHTML = note + '<p class="err">Could not load this. Please refresh.</p>'; });
+    });
+  }
+
   /* ---------- home ---------- */
   function initHome() {
     var box = $("#home-workers"); if (!box) return;
@@ -1079,7 +1110,7 @@
   window.PH = { AUTH: AUTH, api: api, esc: esc, $: $, $$: $$, R: R, opts: opts, checks: checks, svc: svc, svcLabel: svcLabel, phone: phone, signinUrl: signinUrl, signout: signout, loadWorkers: loadWorkers, allSuburbs: allSuburbs, DAYS: DAYS, C: C, unlockFee: unlockFee };
   header(); footer(); fillConfig();
   var page = document.body.getAttribute("data-page");
-  var map = { signin: initSignin, account: initAccount, admin: initAdmin, workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, care: initCare, quote: initQuote, home: initHome, pay: initPay, paid: initPaid };
+  var map = { signin: initSignin, account: initAccount, admin: initAdmin, workers: initWorkers, worker: initProfile, book: initBook, thanks: initThanks, join: initJoin, business: initBusiness, care: initCare, quote: initQuote, home: initHome, pay: initPay, paid: initPaid, plus: initPlus };
   if (map[page]) map[page]();
   gateBookingLinks();
   if (page !== "admin" && page !== "account") {

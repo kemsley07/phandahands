@@ -6,6 +6,8 @@
  * Settings (Cloudflare > Workers & Pages > phandahands > Settings > Variables and Secrets):
  *   PAYSTACK_SECRET_KEY  (secret) from Paystack > Settings > API Keys & Webhooks. sk_test_... while testing, sk_live_... for real money.
  *   UNLOCK_FEE           (variable, optional) fee in rand to unlock one worker's contact details. Defaults to 50.
+ *   PLUS_FEE             (variable, optional) PhandaHands Plus price in rand for one month. Defaults to 99.
+ *   PLUS_MIN_RATING      (variable, optional) rating a worker needs to count as 5-star for Plus. Defaults to 4.5 (shows as 5 stars).
  * Paystack webhook URL (Paystack > Settings > API Keys & Webhooks): https://phandahands.co.za/api/unlock/webhook
  */
 import { json, str, readJson, randomId, cleanEmail, origin, today, adminList, teamList, isOwner } from "./accounts.js";
@@ -16,6 +18,9 @@ function api(env) { return env.PAYSTACK_API_BASE || PAYSTACK_API; } // PAYSTACK_
 const MAX_MSG = 2000;
 
 function fee(env) { const n = parseInt(env.UNLOCK_FEE || "50", 10); return n >= 5 && n <= 5000 ? n : 50; }
+function plusFee(env) { const n = parseInt(env.PLUS_FEE || "99", 10); return n >= 5 && n <= 5000 ? n : 99; }
+function plusMin(env) { const n = parseFloat(env.PLUS_MIN_RATING || "4.5"); return n > 0 && n <= 5 ? n : 4.5; }
+const PLUS_DAYS = 30;
 function payOn(env) { return !!env.PAYSTACK_SECRET_KEY; }
 function payTest(env) { return String(env.PAYSTACK_SECRET_KEY || "").startsWith("sk_test_"); }
 function parse(t, d) { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } }
@@ -35,6 +40,77 @@ async function listedWorkers(request, env) {
     const a = await r.json();
     return Array.isArray(a) ? a.filter((w) => w && w.approved === true) : [];
   } catch (e) { return []; }
+}
+
+/* ---------- PhandaHands Plus ---------- */
+async function activePlus(env, userId) {
+  return env.DB.prepare("SELECT ends_at FROM memberships WHERE user_id = ? AND status = 'paid' AND ends_at > ? ORDER BY ends_at DESC LIMIT 1").bind(userId, Date.now()).first();
+}
+/* A worker's rating: from approved reviews for site profiles, and from workers.json (plus any approved reviews) for listed workers. */
+async function ratingOf(request, env, wid) {
+  const rv = await env.DB.prepare("SELECT AVG(stars) AS avg, COUNT(*) AS n FROM reviews WHERE worker_id = ? AND status = 'approved'").bind(wid).first();
+  const lw = (await listedWorkers(request, env)).find((w) => w.id === wid);
+  if (lw) return Number(lw.rating) || 0;
+  return rv && rv.n ? Math.round(rv.avg * 10) / 10 : 0;
+}
+async function fiveStar(request, env, wid) { return (await ratingOf(request, env, wid)) >= plusMin(env); }
+async function plusMe(env, user) {
+  const m = await activePlus(env, user.id);
+  return json({ ok: true, active: !!m, ends_at: m ? m.ends_at : null, fee: plusFee(env), minRating: plusMin(env), on: payOn(env) });
+}
+async function plusStart(request, env, user) {
+  if (!payOn(env)) return json({ ok: false, error: "Online payment for PhandaHands Plus is being switched on. Please try again soon." }, 503);
+  const email = cleanEmail(user.email);
+  if (!email) return json({ ok: false, error: "Your account has no email address, which the payment needs. Please sign in with email or Google instead." }, 409);
+  const id = ref("PL-"), amount = plusFee(env);
+  await env.DB.prepare("INSERT INTO memberships (id, user_id, amount, status, provider, created_at) VALUES (?, ?, ?, 'pending', 'paystack', ?)").bind(id, user.id, amount, Date.now()).run();
+  const url = await paystackInit(env, request, id, email, amount, { kind: "plus", user_id: user.id }, "/api/plus/return");
+  if (!url) { await env.DB.prepare("UPDATE memberships SET status = 'failed' WHERE id = ?").bind(id).run(); return json({ ok: false, error: "We couldn't start the payment. Please try again in a minute." }, 502); }
+  return json({ ok: true, url, ref: id });
+}
+/* One paid month, added after any month the member still has left. */
+async function grantMonth(env, id, providerRef) {
+  const row = await env.DB.prepare("SELECT user_id, status FROM memberships WHERE id = ?").bind(id).first();
+  if (!row || row.status === "paid") return;
+  const cur = await activePlus(env, row.user_id);
+  const start = cur ? cur.ends_at : Date.now();
+  await env.DB.prepare("UPDATE memberships SET status = 'paid', paid_at = ?, starts_at = ?, ends_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), start, start + PLUS_DAYS * 864e5, providerRef, id).run();
+}
+async function settlePlus(env, id) {
+  const row = await env.DB.prepare("SELECT * FROM memberships WHERE id = ?").bind(id).first();
+  if (!row) return null;
+  if (row.status === "paid" || !payOn(env)) return row;
+  const d = await paystackVerify(env, id);
+  if (d && d.status === "success" && d.reference === id && Number(d.amount) === row.amount * 100 && String(d.currency).toUpperCase() === "ZAR") { await grantMonth(env, id, String(d.id || "")); row.status = "paid"; }
+  else if (d && (d.status === "failed" || d.status === "abandoned")) { await env.DB.prepare("UPDATE memberships SET status = ? WHERE id = ? AND status = 'pending'").bind(d.status, id).run(); row.status = d.status; }
+  return row;
+}
+async function plusReturn(request, env) {
+  const u = new URL(request.url);
+  const id = str(u.searchParams.get("reference") || u.searchParams.get("trxref"), 40);
+  const row = id ? await settlePlus(env, id) : null;
+  const st = !row ? "failed" : row.status === "paid" ? "paid" : row.status === "pending" ? "pending" : "failed";
+  return Response.redirect(origin(env, request) + "/plus.html?plus=" + st, 303);
+}
+
+/* ---------- Paystack ---------- */
+async function paystackInit(env, request, reference, email, amount, metadata, back) {
+  try {
+    const r = await fetch(api(env) + "/transaction/initialize", {
+      method: "POST", headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ email, amount: amount * 100, currency: "ZAR", reference, callback_url: origin(env, request) + back, metadata })
+    });
+    const j = await r.json();
+    if (j.status && j.data && j.data.authorization_url) return j.data.authorization_url;
+    console.log("Paystack initialize failed", reference, j && j.message);
+  } catch (e) { console.log("Paystack initialize error", reference, String(e && e.message)); }
+  return null;
+}
+async function paystackVerify(env, reference) {
+  try {
+    const j = await fetch(api(env) + "/transaction/verify/" + encodeURIComponent(reference), { headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY } }).then((r) => r.json());
+    return j && j.status ? j.data : null;
+  } catch (e) { console.log("Paystack verify error", reference, String(e && e.message)); return null; }
 }
 
 /* ---------- public profiles ---------- */
@@ -64,7 +140,7 @@ async function publicWorkers(env) {
   const rv = await reviewsByWorker(env);
   const workers = (rows.results || []).map((r) => publicProfile(r, rv.rating[r.worker_id]));
   const unlockable = await env.DB.prepare("SELECT worker_id FROM profiles WHERE contact IS NOT NULL AND contact != '{}' AND (public IS NULL OR published = 1)").all();
-  return json({ ok: true, workers, reviews: rv.by, ratings: rv.rating, unlockable: (unlockable.results || []).map((x) => x.worker_id), fee: fee(env) }, 200, { "cache-control": "public, max-age=60" });
+  return json({ ok: true, workers, reviews: rv.by, ratings: rv.rating, unlockable: (unlockable.results || []).map((x) => x.worker_id), fee: fee(env), plus: { fee: plusFee(env), minRating: plusMin(env) } }, 200, { "cache-control": "public, max-age=60" });
 }
 async function profilePhoto(env, wid) {
   const row = await env.DB.prepare("SELECT p.photo_id, u.mime FROM profiles p JOIN uploads u ON u.id = p.photo_id WHERE p.worker_id = ? AND p.published = 1").bind(wid).first();
@@ -96,43 +172,37 @@ async function unlockStart(request, env, user) {
   if (await paidUnlock(env, user.id, wid)) return json({ ok: true, paid: true });
   const c = await contactFor(env, wid);
   if (!c || !(await workerExists(request, env, wid, c.row))) return json({ ok: false, error: "This worker's contact details aren't ready to unlock yet. Please message the PhandaHands team from your dashboard and we will help." }, 409);
+  if ((await activePlus(env, user.id)) && (await fiveStar(request, env, wid))) {
+    await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, provider_ref, created_at, paid_at) VALUES (?, ?, ?, 0, 'paid', 'plus', 'PhandaHands Plus', ?, ?)").bind(ref("UL-"), user.id, wid, Date.now(), Date.now()).run();
+    return json({ ok: true, paid: true, plus: true });
+  }
   if (!payOn(env)) return json({ ok: false, error: "Online payment for unlocking contacts is being switched on. Please try again soon, or message the PhandaHands team from your dashboard." }, 503);
   const email = cleanEmail(user.email);
   if (!email) return json({ ok: false, error: "Your account has no email address, which the payment needs. Please sign in with email or Google instead." }, 409);
   const id = ref("UL-"), amount = fee(env);
   await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, created_at) VALUES (?, ?, ?, ?, 'pending', 'paystack', ?)").bind(id, user.id, wid, amount, Date.now()).run();
-  let j = {};
-  try {
-    const r = await fetch(api(env) + "/transaction/initialize", {
-      method: "POST", headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY, "content-type": "application/json" },
-      body: JSON.stringify({ email, amount: amount * 100, currency: "ZAR", reference: id, callback_url: origin(env, request) + "/api/unlock/return",
-        metadata: { kind: "unlock", worker_id: wid, user_id: user.id, custom_fields: [{ display_name: "Unlock", variable_name: "worker", value: wid }] } })
-    });
-    j = await r.json();
-  } catch (e) { j = {}; }
-  if (!j.status || !j.data || !j.data.authorization_url) {
-    console.log("Paystack initialize failed", id, j && j.message);
+  const url = await paystackInit(env, request, id, email, amount, { kind: "unlock", worker_id: wid, user_id: user.id }, "/api/unlock/return");
+  if (!url) {
     await env.DB.prepare("UPDATE unlocks SET status = 'failed' WHERE id = ?").bind(id).run();
     return json({ ok: false, error: "We couldn't start the payment. Please try again in a minute." }, 502);
   }
-  return json({ ok: true, url: j.data.authorization_url, ref: id });
+  return json({ ok: true, url, ref: id });
 }
 /* Ask Paystack whether a payment went through, and mark the unlock paid. Never trusts the browser. */
 async function settle(env, id) {
   const row = await env.DB.prepare("SELECT * FROM unlocks WHERE id = ?").bind(id).first();
   if (!row) return null;
   if (row.status === "paid" || !payOn(env)) return row;
-  try {
-    const j = await fetch(api(env) + "/transaction/verify/" + encodeURIComponent(id), { headers: { authorization: "Bearer " + env.PAYSTACK_SECRET_KEY } }).then((r) => r.json());
-    const d = j && j.data;
-    if (j.status && d && d.status === "success" && d.reference === id && Number(d.amount) === row.amount * 100 && String(d.currency).toUpperCase() === "ZAR") {
+  {
+    const d = await paystackVerify(env, id);
+    if (d && d.status === "success" && d.reference === id && Number(d.amount) === row.amount * 100 && String(d.currency).toUpperCase() === "ZAR") {
       await env.DB.prepare("UPDATE unlocks SET status = 'paid', paid_at = ?, provider_ref = ? WHERE id = ? AND status != 'paid'").bind(Date.now(), String(d.id || ""), id).run();
       row.status = "paid";
     } else if (d && (d.status === "failed" || d.status === "abandoned")) {
       await env.DB.prepare("UPDATE unlocks SET status = ? WHERE id = ? AND status = 'pending'").bind(d.status, id).run();
       row.status = d.status;
     }
-  } catch (e) { console.log("Paystack verify error", id, String(e && e.message)); }
+  }
   return row;
 }
 async function unlockReturn(request, env) {
@@ -149,7 +219,10 @@ async function unlockWebhook(request, env) {
   const sig = request.headers.get("x-paystack-signature") || "";
   if (!sig || (await hmac512hex(env.PAYSTACK_SECRET_KEY, raw)) !== sig.toLowerCase()) return new Response("bad signature", { status: 401 });
   const ev = parse(raw, {});
-  if (ev.event === "charge.success" && ev.data && ev.data.reference) await settle(env, str(ev.data.reference, 40));
+  if (ev.event === "charge.success" && ev.data && ev.data.reference) {
+    const r = str(ev.data.reference, 40);
+    if (r.startsWith("PL-")) await settlePlus(env, r); else await settle(env, r);
+  }
   return new Response("ok");
 }
 async function unlockContact(request, env, user) {
@@ -161,7 +234,10 @@ async function unlockContact(request, env, user) {
     const p = await env.DB.prepare("SELECT id FROM unlocks WHERE user_id = ? AND worker_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1").bind(user.id, wid).first();
     if (p) { const s = await settle(env, p.id); if (s && s.status === "paid") paid = s; }
   }
-  if (!paid) return json({ ok: true, unlocked: false, fee: fee(env) });
+  if (!paid) {
+    const plus = !!(await activePlus(env, user.id)), five = await fiveStar(request, env, wid);
+    return json({ ok: true, unlocked: false, fee: fee(env), plus, fiveStar: five, plusFee: plusFee(env) });
+  }
   const c = await contactFor(env, wid);
   return json({ ok: true, unlocked: true, contact: c ? c.contact : null });
 }
@@ -319,7 +395,9 @@ async function adminExtras(request, env, user) {
     q("SELECT data, status, created_at FROM bookings WHERE status IN ('paid', 'done')"),
     q("SELECT kind, admin, created_at FROM requests"),
     q("SELECT amount, paid_at FROM unlocks WHERE status = 'paid'"),
-    q("SELECT COUNT(DISTINCT user_id) AS n FROM registrations")
+    q("SELECT COUNT(DISTINCT user_id) AS n FROM registrations"),
+    q("SELECT m.id, m.amount, m.status, m.created_at, m.paid_at, m.ends_at, m.provider_ref, u.name, u.email FROM memberships m LEFT JOIN users u ON u.id = m.user_id ORDER BY m.created_at DESC LIMIT 300"),
+    q("SELECT COUNT(DISTINCT user_id) AS n FROM memberships WHERE status = 'paid' AND ends_at > ?", Date.now())
   ]);
   const rows = (i) => r[i].results || [];
   const one = (i, k) => (rows(i)[0] || {})[k || "n"] || 0;
@@ -331,14 +409,17 @@ async function adminExtras(request, env, user) {
   rows(12).forEach((x) => { money.unlocks += x.amount || 0; if (x.paid_at > m30) money.total30 += x.amount || 0; });
   rows(10).forEach((b) => { const v = rand(parse(b.data, {})["Total due"]); money.bookings += v; if (b.created_at > m30) money.total30 += v; if (b.status === "done") money.bookingsDone++; else money.bookingsPaid++; });
   rows(11).forEach((x) => { const v = rand(parse(x.admin, {}).fee); if (x.kind === "care") money.placements += v; else money.quotes += v; if (x.created_at > m30) money.total30 += v; });
-  money.total = money.unlocks + money.bookings + money.placements + money.quotes;
+  money.plus = 0; money.plusMembers = one(15);
+  rows(14).forEach((x) => { if (x.status === "paid") { money.plus += x.amount || 0; if (x.paid_at > m30) money.total30 += x.amount || 0; } });
+  money.total = money.unlocks + money.bookings + money.placements + money.quotes + money.plus;
   return json({ ok: true,
     me: user.email, owner: isOwner(env, user),
     deployedAt: meta.timestamp || null, version: meta.id || null, updates: UPDATES,
     team: { owners, added: team },
     notes: (notes.results || []).map((n) => ({ email: n.email, body: n.body || "", updated_at: n.updated_at, mine: n.email === String(user.email).toLowerCase() })),
     usage: { users: one(0), users30: one(1), views30: one(2), unlocksPaid: one(3), unlockRevenue: one(3, "r"), unreadSupport: one(7), messages7: one(8) },
-    money, registeredWorkers: one(13), fee: fee(env), payments: { on: payOn(env), test: payTest(env) },
+    money, registeredWorkers: one(13), plusFee: plusFee(env),
+    memberships: rows(14).map((x) => ({ id: x.id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, ends_at: x.ends_at, provider_ref: x.provider_ref, account: { name: x.name, email: x.email } })), fee: fee(env), payments: { on: payOn(env), test: payTest(env) },
     unlocks: rows(4).map((x) => ({ id: x.id, worker: x.worker_id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, provider_ref: x.provider_ref, account: { name: x.name, email: x.email } })),
     profiles: rows(5).map((x) => ({ worker_id: x.worker_id, user_id: x.user_id, reg_id: x.reg_id, public: parse(x.public, null), contact: parse(x.contact, {}), photo_id: x.photo_id, published: x.published === 1, updated_at: x.updated_at })),
     reviews: rows(6).map((x) => ({ id: x.id, worker: x.worker_id, stars: x.stars, text: x.text, status: x.status, created_at: x.created_at, account: { name: x.name, email: x.email } })),
@@ -385,6 +466,17 @@ async function adminGrant(request, env) {
   if (!u) return json({ ok: false, error: "No account with that email. The client must create an account first." }, 404);
   await env.DB.prepare("INSERT INTO unlocks (id, user_id, worker_id, amount, status, provider, provider_ref, created_at, paid_at) VALUES (?, ?, ?, ?, 'paid', 'manual', ?, ?, ?)")
     .bind(ref("UL-"), u.id, wid, parseInt(b.amount, 10) || 0, "manual: " + str(b.note, 80), Date.now(), Date.now()).run();
+  return json({ ok: true });
+}
+/* Give a client a month of Plus by hand (paid by EFT, or a goodwill month). */
+async function adminGrantPlus(request, env) {
+  const b = await readJson(request);
+  const email = cleanEmail(b && b.email);
+  const u = email && await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!u) return json({ ok: false, error: "No account with that email. The client must create an account first." }, 404);
+  const id = ref("PL-");
+  await env.DB.prepare("INSERT INTO memberships (id, user_id, amount, status, provider, created_at) VALUES (?, ?, ?, 'pending', 'manual', ?)").bind(id, u.id, parseInt(b.amount, 10) || 0, Date.now()).run();
+  await grantMonth(env, id, "manual: " + str(b.note, 80));
   return json({ ok: true });
 }
 async function adminProfile(request, env) {
@@ -462,6 +554,7 @@ export async function handlePublic(request, env, path) {
   if (path === "/api/unlock/info") return json({ ok: true, fee: fee(env), on: payOn(env), test: payTest(env) });
   if (path === "/api/unlock/return") return unlockReturn(request, env);
   if (path === "/api/unlock/webhook" && request.method === "POST") return unlockWebhook(request, env);
+  if (path === "/api/plus/return") return plusReturn(request, env);
   const m = path.match(/^\/api\/photo\/([a-z0-9-]{1,60})$/);
   if (m) return profilePhoto(env, m[1]);
   return null;
@@ -470,6 +563,8 @@ export async function handlePublic(request, env, path) {
 export async function handlePlatform(request, env, path, user, admin) {
   const post = request.method === "POST";
   if (path === "/api/unlock/start" && post) return unlockStart(request, env, user);
+  if (path === "/api/plus/me") return plusMe(env, user);
+  if (path === "/api/plus/start" && post) return plusStart(request, env, user);
   if (path === "/api/unlock/contact") return unlockContact(request, env, user);
   if (path === "/api/unlock/mine") return myUnlocks(request, env, user);
   if (path === "/api/review" && post) return saveReview(env, user, await readJson(request));
@@ -484,6 +579,7 @@ export async function handlePlatform(request, env, path, user, admin) {
     if (path === "/api/admin/note" && post) return adminNote(request, env, user);
     if (path === "/api/admin/unlock" && post) return adminUnlock(request, env);
     if (path === "/api/admin/grant" && post) return adminGrant(request, env);
+    if (path === "/api/admin/grant-plus" && post) return adminGrantPlus(request, env);
     if (path === "/api/admin/profile" && post) return adminProfile(request, env);
     if (path === "/api/admin/review" && post) return adminReview(request, env);
     if (path === "/api/admin/broadcast" && post) return adminBroadcast(request, env, user);

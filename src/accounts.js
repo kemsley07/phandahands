@@ -141,6 +141,8 @@ export async function schema(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS thread_reads (thread_id TEXT, reader TEXT, read_at INTEGER, PRIMARY KEY (thread_id, reader))"),
     // Client reviews of workers they unlocked (shown once an admin approves them) and workers they hired full time.
     env.DB.prepare("CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, user_id TEXT, worker_id TEXT, stars INTEGER, text TEXT, status TEXT, created_at INTEGER)"),
+    // PhandaHands Plus: each paid row is one month (PLUS_DAYS) of membership.
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS memberships (id TEXT PRIMARY KEY, user_id TEXT, amount INTEGER, status TEXT, starts_at INTEGER, ends_at INTEGER, provider TEXT, provider_ref TEXT, created_at INTEGER, paid_at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS hires (user_id TEXT, worker_id TEXT, since TEXT, note TEXT, created_at INTEGER, PRIMARY KEY (user_id, worker_id))")
   ]);
   schemaDone = true;

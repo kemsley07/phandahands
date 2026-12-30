@@ -179,3 +179,5 @@ main.narrow{max-width:560px}
 .note-ro{white-space:normal;background:var(--bg);padding:10px;border-radius:10px;margin-top:6px}
 #n-body{width:100%}
 @media(max-width:560px){.tiles.usage{grid-template-columns:1fr}}
+.badge.five{background:#1F5C3A;color:#fff}
+.five-only{grid-column:1/-1;margin:2px 0 0}

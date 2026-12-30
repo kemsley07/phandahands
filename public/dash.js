@@ -153,10 +153,15 @@
     // Account tab (both roles)
     var acc = pane(box, "account");
     acc.innerHTML = "<div class='card'><p><b>Name:</b> " + esc(u.name || "-") + "<br><b>Email:</b> " + esc(u.email || "-") + "</p></div>" +
-      '<div id="acc-reqs"></div>' + (worker ? "" : '<div class="card"><h3>Find a worker</h3><p>Search vetted workers near you and unlock the one you want.</p><a class="btn" href="/workers.html">Find a worker</a></div>') +
+      '<div id="acc-plus"></div><div id="acc-reqs"></div>' + (worker ? "" : '<div class="card"><h3>Find a worker</h3><p>Search vetted workers near you and unlock the one you want.</p><a class="btn" href="/workers.html">Find a worker</a></div>') +
       (a.admin ? '<div class="card hl"><h3>Admin</h3><p>The team dashboard.</p><a class="btn" href="/admin.html">Open admin</a></div>' : "") +
       '<p><button class="btn ghost" type="button" id="acc-out">Sign out</button></p>';
     $("#acc-out").addEventListener("click", H.signout);
+    if (!worker) get("/api/plus/me").then(function (j) {
+      var end = j.ends_at ? new Date(j.ends_at).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Johannesburg" }) : "";
+      $("#acc-plus").innerHTML = j.active ? '<div class="card guarantee"><h3>PhandaHands Plus</h3><p>Active until <b>' + esc(end) + '</b>. Unlock any 5-star worker with one tap, with no unlock fee.</p><a class="btn small" href="/workers.html?five=1">See 5-star workers</a></div>'
+        : '<div class="card hl"><h3>PhandaHands Plus</h3><p>' + R(j.fee) + ' a month for easy booking with 5-star workers: unlock them with one tap, no unlock fee.</p><a class="btn small" href="/plus.html">See Plus</a></div>';
+    }).catch(function () {});
     get("/api/request/mine").then(function (j) {
       if (!j.requests.length) return;
       var st = { "new": "Received", matching: "Shortlisting candidates", interview: "Interviewing", placed: "Placed", sent: "Passed to a tradesperson", callout: "Call-out booked", quoted: "Quote given", won: "Job going ahead", lost: "Closed", cancelled: "Cancelled" };
@@ -288,7 +293,8 @@
       else if (X.payments.test) html += '<p class="badge warn">Paystack is in TEST mode: no real money is taken.</p>';
       html += '<div class="tiles usage">' +
         '<div class="tile hl"><b>' + U.users + '</b><span>Booking site users</span><small>' + U.users30 + " in 30 days &middot; " + U.views30 + " views of Find a worker and booking pages</small></div>" +
-        '<div class="tile hl"><b>' + R(X.money.total) + "</b><span>Money in</span><small>" + R(X.money.total30) + " in 30 days &middot; unlocks " + R(X.money.unlocks) + " &middot; bookings " + R(X.money.bookings) + " &middot; placements " + R(X.money.placements) + " &middot; quote fees " + R(X.money.quotes) + "</small></div>" +
+        '<div class="tile hl"><b>' + R(X.money.total) + "</b><span>Money in</span><small>" + R(X.money.total30) + " in 30 days &middot; unlocks " + R(X.money.unlocks) + " &middot; bookings " + R(X.money.bookings) + " &middot; placements " + R(X.money.placements) + " &middot; quote fees " + R(X.money.quotes) + " &middot; Plus " + R(X.money.plus) + "</small></div>" +
+        '<div class="tile"><b>' + X.money.plusMembers + "</b><span>Plus members</span><small>active now, " + R(X.plusFee) + " a month</small></div>" +
         '<div class="tile"><b>' + (X.money.bookingsDone + X.money.bookingsPaid) + "</b><span>Bookings completed</span><small>" + X.money.bookingsDone + " done &middot; " + X.money.bookingsPaid + " paid, not done yet</small></div>" +
         '<div class="tile"><b>' + U.unlocksPaid + "</b><span>Contacts unlocked</span><small>" + R(U.unlockRevenue) + " paid in total</small></div>" +
         '<div class="tile"><b>' + U.unreadSupport + "</b><span>Unread team chats</span><small>" + U.messages7 + " messages this week</small></div></div>";
@@ -357,6 +363,11 @@
           return "<tr><td>" + esc(u.account.name || "-") + '<br><span class="small">' + esc(u.account.email || "") + " &rarr; " + esc(u.worker) + " &middot; " + esc(u.id) + " &middot; " + esc(when(u.created_at)) + "</span></td><td>" + esc(S[u.status] || u.status) + (u.amount ? " " + R(u.amount) : "") + (u.provider_ref ? '<br><span class="small">' + esc(u.provider_ref) + "</span>" : "") + "</td><td>" +
             (u.status === "paid" ? "" : '<button type="button" class="btn small ghost u-act" data-a="check" data-id="' + esc(u.id) + '">Check Paystack</button> <button type="button" class="btn small ghost u-act" data-a="paid" data-id="' + esc(u.id) + '">Mark paid</button>') + "</td></tr>";
         }).join("") + "</table></div>" : "<p>No unlocks yet.</p>") +
+        "<h3>PhandaHands Plus</h3>" + (X.memberships.length ? '<div class="card"><table class="tbl"><tr><th>Member</th><th>Status</th></tr>' + X.memberships.map(function (m) {
+          return "<tr><td>" + esc(m.account.name || "-") + '<br><span class="small">' + esc(m.account.email || "") + " &middot; " + esc(m.id) + " &middot; " + esc(when(m.created_at)) + "</span></td><td>" + esc(S[m.status] || m.status) + (m.amount ? " " + R(m.amount) : "") +
+            (m.status === "paid" && m.ends_at ? '<br><span class="small">until ' + esc(when(m.ends_at)) + "</span>" : "") + (m.provider_ref ? '<br><span class="small">' + esc(m.provider_ref) + "</span>" : "") + "</td></tr>";
+        }).join("") + "</table></div>" : "<p>No Plus members yet.</p>") +
+        '<form class="card" id="gp-f"><h3>Give a client a month of Plus</h3><div class="two-col"><div class="f"><label>Client&#39;s account email</label><input id="gp-email" type="email" required></div><div class="f"><label>Amount paid (R)</label><input id="gp-amt" type="number" min="0" value="0"></div></div><div class="f"><label>Note</label><input id="gp-note" maxlength="80" placeholder="e.g. paid by EFT 30/12"></div><p class="err" hidden></p><button class="btn small" type="submit">Give 30 days of Plus</button></form>' +
         '<form class="card" id="g-f"><h3>Give a client an unlock</h3><div class="two-col"><div class="f"><label>Client&#39;s account email</label><input id="g-email" type="email" required></div><div class="f"><label>Worker</label><select id="g-w">' +
         H.opts(workerOptions(X), "") + '</select></div></div><div class="two-col"><div class="f"><label>Amount paid (R)</label><input id="g-amt" type="number" min="0" value="0"></div><div class="f"><label>Note</label><input id="g-note" maxlength="80" placeholder="e.g. paid by EFT 30/12"></div></div><p class="err" hidden></p><button class="btn small" type="submit">Give unlock</button></form>';
       $$(".u-act", el).forEach(function (b) {
@@ -365,6 +376,11 @@
           if (act === "paid") { note = prompt("How was it paid? (e.g. EFT 30/12)"); if (note === null) return; }
           api("/api/admin/unlock", { id: b.getAttribute("data-id"), action: act, note: note }).then(function (r) { if (act === "check") alert("Paystack says: " + (r.status || "unknown")); location.reload(); }).catch(function (e) { alert(e.message); });
         });
+      });
+      $("#gp-f").addEventListener("submit", function (e) {
+        e.preventDefault();
+        api("/api/admin/grant-plus", { email: $("#gp-email").value, amount: $("#gp-amt").value, note: $("#gp-note").value }).then(function () { location.reload(); })
+          .catch(function (x) { var er = $("#gp-f .err"); er.textContent = x.message; er.hidden = false; });
       });
       $("#g-f").addEventListener("submit", function (e) {
         e.preventDefault();

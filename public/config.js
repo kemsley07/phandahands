@@ -18,7 +18,7 @@ window.PH_CONFIG = {
     maxHours: 10                                     // [EDIT] longest single visit
   },
   fees: { directHireRelease: 350 },                  // [EDIT] once-off direct hire release fee
-  plus: { monthly: 99, includedBookings: 4 },        // [EDIT] PhandaHands Plus: no service fee on up to 4 once-off bookings a month
+  plus: { monthly: 99, minRating: 4.5 },            // [EDIT] PhandaHands Plus: one month for R99 (PLUS_FEE in wrangler.jsonc charges it). Members unlock 5-star workers (rated minRating or more, PLUS_MIN_RATING) free and can show only them.
   featured: { monthly: 49 },                         // [EDIT] Featured worker listing
   referral: { customerDiscount: 30, workerCredit: 50 }, // [EDIT] referral rewards
   loyaltyEvery: 5,                                   // [EDIT] every Nth service fee is free

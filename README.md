@@ -74,6 +74,13 @@ Never put phone numbers, surnames, ID numbers or addresses in workers.json. The 
 - **Worker dashboard** (same page for worker accounts): My profile, Messages, Account.
 - **Chat:** a client can message a worker they unlocked (if the worker has a PhandaHands account), and anyone can message the PhandaHands team. Admins answer in Admin > Messages. Client-worker chats are private to them.
 
+## PhandaHands Plus
+
+- R99 (PLUS_FEE in wrangler.jsonc) for 30 days, paid on /plus.html through Paystack, same key and webhook as the unlock. It doesn't renew by itself.
+- Members unlock 5-star workers (rating PLUS_MIN_RATING or more, default 4.5, which shows as 5 stars) with one tap and no unlock fee. Workers below that still cost the unlock fee.
+- A worker's rating: workers.json "rating" for hand-made workers; the average of published reviews for site profiles.
+- Admin > Unlocks lists Plus members and can give a client 30 days by hand.
+
 ## Admin team, notepads, last-update banner
 
 - **Owners** are the emails in ADMIN_EMAILS (wrangler.jsonc). An owner adds or removes other admins on the **Team admins** card of /admin.html. Every admin signs in with **Continue with Google** using the Google account for that email.

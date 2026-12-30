@@ -5,6 +5,16 @@
 export const UPDATES = [
   {
     date: "2026-12-30",
+    title: "PhandaHands Plus remade: R99 a month for easy booking with 5-star workers",
+    summary: [
+      "Plus is paid on the site through Paystack: each R99 payment gives 30 days and doesn't renew by itself.",
+      "Members unlock any 5-star worker (rated 4.5 or more) with one tap and no R50 fee.",
+      "Find a worker has a 5-star workers only filter, and 5-star workers carry a 5-star badge.",
+      "The old Plus (no service fee on 4 bookings, joined on WhatsApp) is gone. Admin shows Plus members and money, and can give a month by hand."
+    ]
+  },
+  {
+    date: "2026-12-30",
     title: "R50 contact unlock, chat, team admin tools and worker photos",
     summary: [
       "Clients browse and search workers, then pay R50 (Paystack) to unlock a worker's name and number.",
