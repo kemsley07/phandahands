@@ -11,7 +11,9 @@ export const UPDATES = [
       "Members unlock any 5-star worker (rated 4.5 or more) with one tap and no R50 fee.",
       "Find a worker has a 5-star workers only filter, and 5-star workers carry a 5-star badge.",
       "The old Plus (no service fee on 4 bookings, joined on WhatsApp) is gone. Admin shows Plus members and money, and can give a month by hand.",
-      "Payments moved from Paystack to Payfast, which offers Google Pay."
+      "Payments moved from Paystack to Payfast, which offers Google Pay.",
+      "Request this worker now gets the client the worker's number (R50, or free with Plus for 5-star workers): no service or hours to choose; client and worker arrange the work themselves.",
+      "Workers list their skills when they sign up; skills show on profiles and in search."
     ]
   },
   {

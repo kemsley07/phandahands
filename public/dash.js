@@ -404,6 +404,7 @@
         var slug = (full.split(" ")[0] || "worker").toLowerCase().replace(/[^a-z]/g, "") + "-" + r.id.slice(2, 6).toLowerCase();
         return { worker_id: slug, reg_id: r.id, avatar: r.avatar, consent: d["Consent to share name and number with clients who unlock"] === "Yes",
           public: { firstName: full.split(" ")[0], services: String(d["Services"] || "").split(", ").map(function (l) { return labelToId[l] || ""; }).filter(Boolean),
+            skills: String(d["Skills"] || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean),
             areas: [d["Lives in"]].concat(String(d["Will travel to"] || "").split(", ")).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; }),
             days: String(d["Days available"] || "").split(", ").filter(Boolean), languages: String(d["Languages"] || "").split(", ").concat(d["Other language"] ? [d["Other language"]] : []).filter(Boolean),
             experienceYears: d["Years of experience"] || 0, bio: d["Short bio"] || "", verifiedId: true, verifiedRefs: true, business: d["Registering as"] === "Business" },
@@ -416,6 +417,7 @@
           (p.isNew && !p.consent ? '<p class="err">This worker registered before the consent to share their number existed. Get their OK (WhatsApp or chat) before you publish or save their number.</p>' : "") +
           '<div class="two-col"><div class="f"><label>Worker id (in the profile link)</label><input data-k="worker_id" value="' + esc(p.worker_id) + '"' + (p.isNew ? "" : " readonly") + '></div><div class="f"><label>First name shown</label><input data-p="firstName" value="' + esc(pub.firstName || "") + '"></div></div>' +
           '<div class="f"><label>Services (ids, comma separated)</label><input data-p="services" value="' + esc((pub.services || []).join(", ")) + '"><p class="small">' + esc((C.services || []).map(function (s) { return s.id; }).join(", ")) + "</p></div>" +
+          '<div class="f"><label>Skills (comma separated)</label><input data-p="skills" value="' + esc((pub.skills || []).join(", ")) + '"></div>' +
           '<div class="f"><label>Areas (comma separated, as in config.js)</label><input data-p="areas" value="' + esc((pub.areas || []).join(", ")) + '"></div>' +
           '<div class="two-col"><div class="f"><label>Days</label><input data-p="days" value="' + esc((pub.days || []).join(", ")) + '"></div><div class="f"><label>Languages</label><input data-p="languages" value="' + esc((pub.languages || []).join(", ")) + '"></div></div>' +
           '<div class="two-col"><div class="f"><label>Years of experience</label><input type="number" data-p="experienceYears" value="' + esc(pub.experienceYears || 0) + '"></div><div class="f"><label>Photo</label><p class="small">' + (p.avatar || p.photo_id ? "From their registration" : "None uploaded") + "</p></div></div>" +
@@ -449,7 +451,7 @@
           e.preventDefault();
           var pub = {}, contact = {};
           $$("[data-p]", f).forEach(function (i) { pub[i.getAttribute("data-p")] = i.type === "checkbox" ? i.checked : i.value; });
-          ["services", "areas", "days", "languages"].forEach(function (k) { pub[k] = String(pub[k] || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean); });
+          ["services", "skills", "areas", "days", "languages"].forEach(function (k) { pub[k] = String(pub[k] || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean); });
           $$("[data-c]", f).forEach(function (i) { contact[i.getAttribute("data-c")] = i.value; });
           var body = { worker_id: f.querySelector('[data-k="worker_id"]').value, public: pub, contact: contact, published: f.querySelector('[data-k="published"]').checked, reg_id: f.getAttribute("data-reg") };
           var er = $(".err", f); er.hidden = true;

@@ -133,7 +133,10 @@
   /* 5-star for PhandaHands Plus: rated minRating or more (4.5+ shows as 5 stars). */
   function isFive(w) { var m = (siteX && siteX.plus && siteX.plus.minRating) || (C.plus || {}).minRating || 4.5; return Number(w.rating || 0) >= m; }
   /* Can a client unlock this worker's contact details? Nannies and housekeepers stay on placements unless config says otherwise. */
-  function canUnlock(w) { return !!w.unlockable && !(isCare(w) && !(C.unlock || {}).careWorkers); }
+  function canUnlock(w) { return !!w.unlockable && wantsContact(w); }
+  /* Request this worker = get their number (R50, or free with Plus for 5-star workers). The client arranges days, hours and pay with the worker.
+     Nannies and housekeepers stay on placements unless config unlock.careWorkers is true. */
+  function wantsContact(w) { return !(isCare(w) && !(C.unlock || {}).careWorkers); }
 
   /* ---------- accounts ---------- */
   /* AUTH resolves to { on: sign-in switched on, user, admin, providers }. If sign-in isn't set up, nothing is gated. */
@@ -450,10 +453,10 @@
     return '<article class="card worker">' +
       '<div class="wtop">' + avatar(w) + "<div><h3>" + esc(w.firstName) + "</h3><div class='small'>" + stars(w) + "</div>" +
       "</div></div>" + badges(w) +
-      '<p class="small"><b>Services:</b> ' + esc(w.services.map(svcLabel).join(", ")) + "<br><b>Areas:</b> " + esc(w.areas.join(", ")) +
+      '<p class="small"><b>Services:</b> ' + esc(w.services.map(svcLabel).join(", ")) + ((w.skills || []).length ? "<br><b>Skills:</b> " + esc(w.skills.join(", ")) : "") + "<br><b>Areas:</b> " + esc(w.areas.join(", ")) +
       "<br><b>Experience:</b> " + esc(w.experienceYears) + " yrs &middot; <b>Languages:</b> " + esc(w.languages.join(", ")) + "</p>" +
       "<p>" + esc(w.bio) + "</p>" +
-      '<div class="row">' + (canUnlock(w) ? '<a class="btn" href="/worker.html?id=' + encodeURIComponent(w.id) + '#unlock">Unlock contact: ' + R(unlockFee()) + "</a>"
+      '<div class="row">' + (wantsContact(w) ? '<a class="btn" href="/worker.html?id=' + encodeURIComponent(w.id) + '#unlock">Request this worker</a>'
         : '<a class="btn" href="' + requestHref(w) + '">' + (isCare(w) ? "Request " + esc(w.firstName) : isTrade(w) ? "Get a quote" : "Request this worker") + "</a>") +
       '<a class="btn ghost" href="/worker.html?id=' + encodeURIComponent(w.id) + '">View profile</a></div></article>';
   }
@@ -480,7 +483,7 @@
       loadWorkers().then(function (all) {
         var s = $("#f-service").value, a = $("#f-area").value, d = $("#f-day").value, q = ($("#f-q") ? $("#f-q").value : "").trim().toLowerCase();
         var list = sortWorkers(all.filter(function (w) {
-          var hay = [w.firstName, w.bio, w.services.map(svcLabel).join(" "), w.areas.join(" "), (w.languages || []).join(" ")].join(" ").toLowerCase();
+          var hay = [w.firstName, w.bio, w.services.map(svcLabel).join(" "), (w.skills || []).join(" "), w.areas.join(" "), (w.languages || []).join(" ")].join(" ").toLowerCase();
           return (!q || q.split(/\s+/).every(function (t) { return hay.indexOf(t) > -1; })) &&
             (!($("#f-five") && $("#f-five").checked) || isFive(w)) &&
             (!s || w.services.indexOf(s) > -1) &&
@@ -489,7 +492,7 @@
         }));
         $("#count").textContent = list.length + (list.length === 1 ? " worker" : " workers") + " available";
         out.innerHTML = list.length ? list.map(card).join("") :
-          '<div class="card"><p>No workers match those filters yet. Tell us what you need and we will find someone.</p><a class="btn" href="/book.html">Send a request</a></div>';
+          '<div class="card"><p>No workers match those filters yet. Tell us what you need and we will find someone.</p><a class="btn" href="/account.html?tab=messages">Message the PhandaHands team</a></div>';
       }).catch(function () { out.innerHTML = '<p class="card">Could not load workers. Please refresh.</p>'; });
     }
     f.addEventListener("input", run); f.addEventListener("change", run); run();
@@ -504,13 +507,13 @@
         return '<div class="review"><div class="stars">' + new Array((r.stars || 5) + 1).join("&#9733;") + "</div><p>" + esc(r.text) + '</p><div class="small">' + esc(r.name) + ", " + esc(r.date) + "</div></div>";
       }).join("") || "<p class='small'>No reviews yet. Reviews come only from PhandaHands bookings.</p>";
       box.innerHTML = '<div class="card"><div class="wtop">' + avatar(w, true) + "<div><h1>" + esc(w.firstName) + "</h1><div>" + stars(w) + "</div></div></div>" + badges(w) +
-        "<p>" + esc(w.bio) + '</p><table class="tbl"><tr><td>Services</td><td>' + esc(w.services.map(svcLabel).join(", ")) + "</td></tr><tr><td>Areas</td><td>" + esc(w.areas.join(", ")) +
+        "<p>" + esc(w.bio) + '</p><table class="tbl"><tr><td>Services</td><td>' + esc(w.services.map(svcLabel).join(", ")) + "</td></tr>" + ((w.skills || []).length ? "<tr><td>Skills</td><td>" + esc(w.skills.join(", ")) + "</td></tr>" : "") + "<tr><td>Areas</td><td>" + esc(w.areas.join(", ")) +
         "</td></tr><tr><td>Experience</td><td>" + esc(w.experienceYears) + " years</td></tr><tr><td>Languages</td><td>" + esc(w.languages.join(", ")) +
         "</td></tr><tr><td>Available</td><td>" + esc((w.days || []).join(", ")) + "</td></tr></table>" +
-        (canUnlock(w) ? '<div id="unlock" class="unlock"></div>' + (bookable(svc(w.services[0])) ? '<p class="small">Prefer us to arrange it? <a href="' + requestHref(w) + '">Send a booking request instead</a>.</p>' : "")
+        (wantsContact(w) ? '<div id="unlock" class="unlock"></div>'
           : '<a class="btn big" href="' + requestHref(w) + '">' + (isTrade(w) && !isCare(w) ? "Get a quote from " : "Request ") + esc(w.firstName) + "</a>") + "</div>" +
         '<div class="card"><h2>Reviews</h2>' + rev + "</div>";
-      if (canUnlock(w)) unlockBox($("#unlock"), w);
+      if (wantsContact(w)) unlockBox($("#unlock"), w);
     });
   }
   /* The R50 contact unlock on a worker's profile. Payment runs through Payfast; the contact details come from the server only once paid. */
@@ -520,12 +523,13 @@
       : st === "pending" ? '<p class="small">Your payment is still being confirmed by the bank. Refresh this page in a minute.</p>'
       : st === "failed" ? '<p class="err">The payment didn&#39;t go through. You can try again.</p>' : "";
     AUTH.then(function (a) {
-      var pitch = "<h2>Contact " + esc(w.firstName) + " directly</h2><p>Pay a once-off <b>" + feeTxt + "</b> to see " + esc(w.firstName) + "&#39;s name and phone number, and message them on PhandaHands. Then agree the work, the days and the pay with them yourself.</p>";
+      var pitch = "<h2>Request " + esc(w.firstName) + "</h2><p>Pay a once-off <b>" + feeTxt + "</b> to get " + esc(w.firstName) + "&#39;s name and phone number, and message them on PhandaHands. You contact " + esc(w.firstName) + " yourself and agree the days, the hours and the pay directly.</p>";
       if (a.on && !a.user) {
-        el.innerHTML = pitch + '<a class="btn big" href="' + signinUrl("client", "/worker.html?id=" + encodeURIComponent(w.id) + "#unlock") + '">Sign in to unlock for ' + feeTxt + "</a>";
+        el.innerHTML = pitch + '<a class="btn big" href="' + signinUrl("client", "/worker.html?id=" + encodeURIComponent(w.id) + "#unlock") + '">Sign in to request ' + esc(w.firstName) + "</a>";
         return;
       }
-      if (!a.on) { el.innerHTML = pitch + '<p class="small">Unlocking opens soon. <a href="' + requestHref(w) + '">Send a request instead</a>.</p>'; return; }
+      if (!a.on) { el.innerHTML = pitch + '<p class="small">Requests open soon.</p>'; return; }
+      if (!w.unlockable) { el.innerHTML = "<h2>Request " + esc(w.firstName) + "</h2><p>We&#39;re still adding " + esc(w.firstName) + "&#39;s contact number. Please message the PhandaHands team and we&#39;ll put you in touch.</p><a class=\"btn big\" href=\"/account.html?tab=messages\">Message the PhandaHands team</a>"; return; }
       fetch("/api/unlock/contact?worker=" + encodeURIComponent(w.id), { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
         if (j.ok && j.unlocked) {
           var c = j.contact || {}, tel = phone(c.phone || ""), wa = tel.replace(/[^0-9]/g, "");
@@ -536,11 +540,11 @@
             '<p class="small">After the work, please <a href="/account.html?tab=review">leave a review</a>. If you hire ' + esc(w.firstName) + ' full time, mark it on <a href="/account.html?tab=hired">your dashboard</a>.</p></div>';
           return;
         }
-        var free = j.plus && j.fiveStar, goTxt = free ? "Unlock free with Plus" : "Unlock contact for " + feeTxt;
+        var free = j.plus && j.fiveStar, goTxt = free ? "Request " + w.firstName + " free with Plus" : "Request " + w.firstName + ": " + feeTxt;
         if (st === "pending" && (el._polled = (el._polled || 0) + 1) <= 10) { el.innerHTML = note; setTimeout(function () { unlockBox(el, w); }, 3000); return; }
         el.innerHTML = (st === "pending" ? "" : note) + pitch + '<p class="err" id="ul-err" hidden></p><button class="btn big" type="button" id="ul-go">' + goTxt + '</button>' +
           (free ? '<p class="small">' + esc(w.firstName) + " is a 5-star worker, so your PhandaHands Plus covers this unlock.</p>"
-            : (j.fiveStar ? '<p class="small"><b>' + esc(w.firstName) + ' is a 5-star worker.</b> With <a href="/plus.html">PhandaHands Plus</a> (' + R(j.plusFee || plusFee()) + " a month) you unlock 5-star workers with one tap and no unlock fee.</p>" : "") +
+            : (j.fiveStar ? '<p class="small"><b>' + esc(w.firstName) + ' is a 5-star worker.</b> With <a href="/plus.html">PhandaHands Plus</a> (' + R(j.plusFee || plusFee()) + " a month) you request 5-star workers with one tap and no fee.</p>" : "") +
               '<p class="small">Pay by card, instant EFT or Google Pay through Payfast. Once-off, for this worker only. See <a href="/terms.html#unlock">how unlocking works</a>.</p>');
         $("#ul-go").addEventListener("click", function () {
           var b = $("#ul-go"); b.disabled = true; b.textContent = free ? "Unlocking..." : "Opening secure payment...";
@@ -855,7 +859,7 @@
       if (biz) fields.push(["Business name", v("#j-bname")], ["Company registration number", v("#j-breg")], ["People in team", v("#j-bteam")], ["Website or Facebook", v("#j-blink")]);
       fields = fields.concat([
         [biz ? "Contact person" : "Full name", v("#j-name")], ["SA ID number", v("#j-id")], ["WhatsApp number", phone(v("#j-phone"))],
-        ["Lives in", v("#j-area")], ["Will travel to", checked(form, "travel").join(", ")], ["Services", sv.map(svcLabel).join(", ")],
+        ["Lives in", v("#j-area")], ["Will travel to", checked(form, "travel").join(", ")], ["Services", sv.map(svcLabel).join(", ")], ["Skills", v("#j-skills")],
         ["Years of experience", v("#j-exp")], ["Days available", checked(form, "days").join(", ")],
         ["Languages", checked(form, "langs").join(", ")], ["Other language", v("#j-otherlang")], ["Short bio", v("#j-bio")],
         ["Reference 1 name", v("#j-r1n")], ["Reference 1 phone", phone(v("#j-r1p"))],

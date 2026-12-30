@@ -50,6 +50,7 @@ Workers are stored in **public/workers.json** (a list). Only workers with "appro
    - "id": unique, lowercase, e.g. "lindiwe-04"
    - "firstName": first name only (never surname)
    - "photo": image URL or path, e.g. "/img/lindiwe.jpg" (upload the photo to public/img/). Leave "" to show an initial.
+   - "skills": optional list of what they're good at, e.g. ["ironing", "deep cleaning"] (shown on the card and searchable)
    - "services": ids from config.js: cleaning, office, gardening, labour, moving, painting, handyman, promoter (business only)
    - "areas": suburb names exactly as in config.js
    - "experienceYears", "languages", "days" (Mon, Tue, Wed, Thu, Fri, Sat, Sun), "bio"

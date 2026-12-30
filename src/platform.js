@@ -151,7 +151,7 @@ function publicProfile(row, rating) {
   const p = parse(row.public, {});
   return {
     id: row.worker_id, firstName: p.firstName || "Worker", photo: row.photo_id ? "/api/photo/" + encodeURIComponent(row.worker_id) : "",
-    services: list(p.services), areas: list(p.areas), days: list(p.days), languages: list(p.languages),
+    services: list(p.services), skills: list(p.skills, 20), areas: list(p.areas), days: list(p.days), languages: list(p.languages),
     experienceYears: Number(p.experienceYears) || 0, bio: p.bio || "",
     verifiedId: !!p.verifiedId, verifiedRefs: !!p.verifiedRefs, verifiedPolice: !!p.verifiedPolice, firstAid: !!p.firstAid, business: !!p.business,
     rating: rating ? rating.avg : 0, jobs: 0, featured: !!p.featured, approved: true, reviews: [], fromSite: true
@@ -484,7 +484,7 @@ async function adminProfile(request, env) {
       const listed = await listedWorkers(request, env);
       if (listed.some((w) => w.id === wid)) return json({ ok: false, error: "That id is already used in workers.json. Please pick another." }, 409);
     }
-    pub = JSON.stringify({ firstName: str(p.firstName, 40).split(" ")[0], services: list(p.services), areas: list(p.areas), days: list(p.days, 7), languages: list(p.languages, 10),
+    pub = JSON.stringify({ firstName: str(p.firstName, 40).split(" ")[0], services: list(p.services), skills: list(p.skills, 20), areas: list(p.areas), days: list(p.days, 7), languages: list(p.languages, 10),
       experienceYears: Math.max(0, Math.min(60, parseInt(p.experienceYears, 10) || 0)), bio: str(p.bio, 400),
       verifiedId: !!p.verifiedId, verifiedRefs: !!p.verifiedRefs, verifiedPolice: !!p.verifiedPolice, firstAid: !!p.firstAid, business: !!p.business, featured: !!p.featured });
     if (b.reg_id) {
