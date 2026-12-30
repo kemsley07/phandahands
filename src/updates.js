@@ -11,6 +11,7 @@ export const UPDATES = [
       "Chat in the client and worker dashboards, plus a chat with the PhandaHands team (Messages tab here).",
       "Client dashboard tabs: Unlocked Contacts, Review Worker, Hired Full Time, Messages.",
       "Admin: second admin via the Team card, a notepad for each admin, this banner, Booking site users card.",
+      "Admin: Money in and Bookings completed cards, and Message all registered workers (Messages tab).",
       "Worker sign-up asks for a profile photo, and consent to share their number with paying clients."
     ]
   },

@@ -288,6 +288,8 @@
       else if (X.payments.test) html += '<p class="badge warn">Paystack is in TEST mode: no real money is taken.</p>';
       html += '<div class="tiles usage">' +
         '<div class="tile hl"><b>' + U.users + '</b><span>Booking site users</span><small>' + U.users30 + " in 30 days &middot; " + U.views30 + " views of Find a worker and booking pages</small></div>" +
+        '<div class="tile hl"><b>' + R(X.money.total) + "</b><span>Money in</span><small>" + R(X.money.total30) + " in 30 days &middot; unlocks " + R(X.money.unlocks) + " &middot; bookings " + R(X.money.bookings) + " &middot; placements " + R(X.money.placements) + " &middot; quote fees " + R(X.money.quotes) + "</small></div>" +
+        '<div class="tile"><b>' + (X.money.bookingsDone + X.money.bookingsPaid) + "</b><span>Bookings completed</span><small>" + X.money.bookingsDone + " done &middot; " + X.money.bookingsPaid + " paid, not done yet</small></div>" +
         '<div class="tile"><b>' + U.unlocksPaid + "</b><span>Contacts unlocked</span><small>" + R(U.unlockRevenue) + " paid in total</small></div>" +
         '<div class="tile"><b>' + U.unreadSupport + "</b><span>Unread team chats</span><small>" + U.messages7 + " messages this week</small></div></div>";
       html += '<div class="grid two"><div class="card" id="adm-team"></div><div class="card" id="adm-notes"></div></div>';
@@ -296,9 +298,31 @@
       unlocks(X); profiles(X); reviews(X);
       if (U.unreadSupport) { var t = box.querySelector('.tab[data-tab="m"]'); if (t) t.textContent = "Messages (" + U.unreadSupport + " new)"; }
       var mStarted = false, mt = box.querySelector('.tab[data-tab="m"]');
-      if (mt) mt.addEventListener("click", function () { if (!mStarted) { mStarted = true; chat(box.querySelector('.pane[data-pane="m"]'), { team: true }); } });
+      if (mt) mt.addEventListener("click", function () { if (!mStarted) { mStarted = true; var mp = box.querySelector('.pane[data-pane="m"]'); mp.innerHTML = '<div id="bc"></div><div id="team-chat"></div>'; broadcast($("#bc", mp), X); chat($("#team-chat", mp), { team: true }); } });
     }).catch(function (e) { top.innerHTML = '<p class="err">Could not load the team tools: ' + esc(e.message) + "</p>"; });
 
+    /* One message to every registered worker: in their PhandaHands chat, and a WhatsApp list to send it by hand. */
+    function broadcast(el, X) {
+      var draft = "Hi {name}, thank you for signing up with PhandaHands. We're building the platform step by step and slowly getting to where we need to be. We'll let you know as soon as clients can find you on the site. Thank you for your patience. The PhandaHands team";
+      el.innerHTML = '<details class="card hl"><summary><b>Message all registered workers</b> <span class="small">' + X.registeredWorkers + " worker" + (X.registeredWorkers === 1 ? "" : "s") + "</span></summary>" +
+        '<p class="small">{name} becomes each worker&#39;s first name. Sending puts it in their PhandaHands Messages. They see it when they sign in, so you can also send it on WhatsApp below.</p>' +
+        '<textarea id="bc-text" rows="5" maxlength="2000">' + esc(draft) + '</textarea><p class="err" hidden id="bc-err"></p><div class="row"><button type="button" class="btn small" id="bc-send">Send to all ' + X.registeredWorkers + ' in PhandaHands chat</button><button type="button" class="btn small ghost" id="bc-wa">Show WhatsApp list</button></div><div id="bc-list"></div></details>';
+      $("#bc-send").addEventListener("click", function () {
+        var txt = $("#bc-text").value;
+        if (!confirm("Send this to all " + X.registeredWorkers + " registered workers?")) return;
+        var b = $("#bc-send"); b.disabled = true;
+        api("/api/admin/broadcast", { body: txt }).then(function (r) { b.textContent = "Sent to " + r.sent; }).catch(function (e) { b.disabled = false; var er = $("#bc-err"); er.textContent = e.message; er.hidden = false; });
+      });
+      $("#bc-wa").addEventListener("click", function () {
+        get("/api/admin/worker-list").then(function (j) {
+          var txt = $("#bc-text").value;
+          $("#bc-list").innerHTML = '<table class="tbl">' + j.workers.map(function (w) {
+            var first = (w.name || "").split(" ")[0] || "there", num = H.phone(w.phone || "").replace(/[^0-9]/g, "");
+            return "<tr><td>" + esc(w.name || "-") + '<br><span class="small">' + esc(w.phone || "no number") + " &middot; " + esc(w.status) + "</span></td><td>" + (num ? '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/' + esc(num) + "?text=" + encodeURIComponent(txt.replace(/\{name\}/g, first)) + '">WhatsApp</a>' : "") + "</td></tr>";
+          }).join("") + "</table>";
+        }).catch(function (e) { $("#bc-list").innerHTML = '<p class="err">' + esc(e.message) + "</p>"; });
+      });
+    }
     function team(X) {
       var el = $("#adm-team");
       el.innerHTML = "<h3>Team admins</h3><p class=\"small\">Admins sign in on this page with <b>Continue with Google</b>, using the Google account for their email.</p><table class=\"tbl\">" +

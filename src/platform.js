@@ -315,18 +315,30 @@ async function adminExtras(request, env, user) {
     q("SELECT r.id, r.worker_id, r.stars, r.text, r.status, r.created_at, u.name, u.email FROM reviews r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 200"),
     q("SELECT COUNT(*) AS n FROM threads t LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.reader = 'team' WHERE t.kind = 'support' AND (r.read_at IS NULL OR r.read_at < t.last_at)"),
     q("SELECT COUNT(*) AS n FROM messages WHERE created_at > ?", Date.now() - 7 * 864e5),
-    q("SELECT r.id, r.data, r.status, u.name, u.email, (SELECT id FROM uploads x WHERE x.registration_id = r.id AND x.kind = 'avatar' LIMIT 1) AS avatar FROM registrations r LEFT JOIN users u ON u.id = r.user_id WHERE r.status = 'approved' ORDER BY r.created_at DESC LIMIT 300")
+    q("SELECT r.id, r.data, r.status, u.name, u.email, (SELECT id FROM uploads x WHERE x.registration_id = r.id AND x.kind = 'avatar' LIMIT 1) AS avatar FROM registrations r LEFT JOIN users u ON u.id = r.user_id WHERE r.status = 'approved' ORDER BY r.created_at DESC LIMIT 300"),
+    q("SELECT data, status, created_at FROM bookings WHERE status IN ('paid', 'done')"),
+    q("SELECT kind, admin, created_at FROM requests"),
+    q("SELECT amount, paid_at FROM unlocks WHERE status = 'paid'"),
+    q("SELECT COUNT(DISTINCT user_id) AS n FROM registrations")
   ]);
   const rows = (i) => r[i].results || [];
   const one = (i, k) => (rows(i)[0] || {})[k || "n"] || 0;
   const listed = (await listedWorkers(request, env)).map((w) => ({ id: w.id, firstName: w.firstName, sample: !!w.sample }));
+  // Money in: unlock fees (paid), bookings marked paid or done (their "Total due"), and fees the team logged on care and quote requests.
+  const rand = (v) => { const n = parseFloat(String(v || "").replace(/[^0-9.]/g, "")); return isFinite(n) ? n : 0; };
+  const m30 = Date.now() - 30 * 864e5;
+  const money = { unlocks: 0, bookings: 0, placements: 0, quotes: 0, total30: 0, bookingsDone: 0, bookingsPaid: 0 };
+  rows(12).forEach((x) => { money.unlocks += x.amount || 0; if (x.paid_at > m30) money.total30 += x.amount || 0; });
+  rows(10).forEach((b) => { const v = rand(parse(b.data, {})["Total due"]); money.bookings += v; if (b.created_at > m30) money.total30 += v; if (b.status === "done") money.bookingsDone++; else money.bookingsPaid++; });
+  rows(11).forEach((x) => { const v = rand(parse(x.admin, {}).fee); if (x.kind === "care") money.placements += v; else money.quotes += v; if (x.created_at > m30) money.total30 += v; });
+  money.total = money.unlocks + money.bookings + money.placements + money.quotes;
   return json({ ok: true,
     me: user.email, owner: isOwner(env, user),
     deployedAt: meta.timestamp || null, version: meta.id || null, updates: UPDATES,
     team: { owners, added: team },
     notes: (notes.results || []).map((n) => ({ email: n.email, body: n.body || "", updated_at: n.updated_at, mine: n.email === String(user.email).toLowerCase() })),
     usage: { users: one(0), users30: one(1), views30: one(2), unlocksPaid: one(3), unlockRevenue: one(3, "r"), unreadSupport: one(7), messages7: one(8) },
-    fee: fee(env), payments: { on: payOn(env), test: payTest(env) },
+    money, registeredWorkers: one(13), fee: fee(env), payments: { on: payOn(env), test: payTest(env) },
     unlocks: rows(4).map((x) => ({ id: x.id, worker: x.worker_id, amount: x.amount, status: x.status, created_at: x.created_at, paid_at: x.paid_at, provider_ref: x.provider_ref, account: { name: x.name, email: x.email } })),
     profiles: rows(5).map((x) => ({ worker_id: x.worker_id, user_id: x.user_id, reg_id: x.reg_id, public: parse(x.public, null), contact: parse(x.contact, {}), photo_id: x.photo_id, published: x.published === 1, updated_at: x.updated_at })),
     reviews: rows(6).map((x) => ({ id: x.id, worker: x.worker_id, stars: x.stars, text: x.text, status: x.status, created_at: x.created_at, account: { name: x.name, email: x.email } })),
@@ -385,7 +397,7 @@ async function adminProfile(request, env) {
   let pub = null, regId = old ? old.reg_id : null, userId = old ? old.user_id : null, photo = old ? old.photo_id : null;
   if (b.public) {
     const p = b.public;
-    if (!old) {
+    if (!old || !old.public) {
       const listed = await listedWorkers(request, env);
       if (listed.some((w) => w.id === wid)) return json({ ok: false, error: "That id is already used in workers.json. Please pick another." }, 409);
     }
@@ -404,6 +416,37 @@ async function adminProfile(request, env) {
   await env.DB.prepare("INSERT INTO profiles (worker_id, user_id, reg_id, public, contact, photo_id, published, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(worker_id) DO UPDATE SET user_id = excluded.user_id, reg_id = excluded.reg_id, public = excluded.public, contact = excluded.contact, photo_id = excluded.photo_id, published = excluded.published, updated_at = excluded.updated_at")
     .bind(wid, userId, regId, pub, contact, photo, pub && b.published ? 1 : 0, old ? old.created_at : Date.now(), Date.now()).run();
   return json({ ok: true });
+}
+/* Send one team message to every worker who registered, in their PhandaHands chat. {name} becomes their first name. */
+async function adminBroadcast(request, env, user) {
+  const b = await readJson(request);
+  const text = str(b && b.body, MAX_MSG);
+  if (text.length < 10) return json({ ok: false, error: "Please write the message first." }, 400);
+  const r = await env.DB.prepare("SELECT r.user_id, r.data, u.name FROM registrations r JOIN users u ON u.id = r.user_id GROUP BY r.user_id").all();
+  const people = r.results || [];
+  if (b.preview) return json({ ok: true, count: people.length });
+  const now = Date.now(); let sent = 0;
+  for (const p of people) {
+    const d = parse(p.data, {});
+    const first = String(d["Full name"] || d["Contact person"] || p.name || "").trim().split(" ")[0] || "there";
+    const body = text.replace(/\{name\}/g, first);
+    let t = await env.DB.prepare("SELECT id FROM threads WHERE kind = 'support' AND client_id = ?").bind(p.user_id).first();
+    if (!t) { t = { id: ref("TH-") }; await env.DB.prepare("INSERT INTO threads (id, kind, client_id, created_at, last_at) VALUES (?, 'support', ?, ?, ?)").bind(t.id, p.user_id, now, now).run(); }
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO messages (id, thread_id, sender_id, sender_role, body, created_at) VALUES (?, ?, ?, 'team', ?, ?)").bind(randomId(12), t.id, user.id, body, now),
+      env.DB.prepare("UPDATE threads SET last_at = ?, last_preview = ? WHERE id = ?").bind(now, body.slice(0, 80), t.id),
+      env.DB.prepare("INSERT INTO thread_reads (thread_id, reader, read_at) VALUES (?, 'team', ?) ON CONFLICT(thread_id, reader) DO UPDATE SET read_at = excluded.read_at").bind(t.id, now)
+    ]);
+    sent++;
+  }
+  return json({ ok: true, sent });
+}
+/* Registered workers' first names and WhatsApp numbers, for sending the same message on WhatsApp. */
+async function adminWorkerList(env) {
+  const r = await env.DB.prepare("SELECT r.id, r.user_id, r.data, r.status, r.created_at, u.name FROM registrations r JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC").all();
+  const seen = {}, out = [];
+  (r.results || []).forEach((x) => { if (seen[x.user_id]) return; seen[x.user_id] = 1; const d = parse(x.data, {}); out.push({ reg: x.id, status: x.status, name: d["Full name"] || d["Contact person"] || x.name || "", phone: d["WhatsApp number"] || "" }); });
+  return json({ ok: true, workers: out });
 }
 async function adminReview(request, env) {
   const b = await readJson(request);
@@ -443,6 +486,8 @@ export async function handlePlatform(request, env, path, user, admin) {
     if (path === "/api/admin/grant" && post) return adminGrant(request, env);
     if (path === "/api/admin/profile" && post) return adminProfile(request, env);
     if (path === "/api/admin/review" && post) return adminReview(request, env);
+    if (path === "/api/admin/broadcast" && post) return adminBroadcast(request, env, user);
+    if (path === "/api/admin/worker-list") return adminWorkerList(env);
   }
   return null;
 }
